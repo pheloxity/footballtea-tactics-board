@@ -1,0 +1,15 @@
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local exports and scratch files
+footballtea-tactics-board.png
+footballtea-tactics-board.json
+tmp/

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Footballtea Tactics Board</title>
+<meta name="description" content="Animated football / soccer tactics board by Footballtea. Drag players, draw runs and passes, build keyframe animations and export boards for Shorts and long videos.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <strong>Football<span class="lime">tea</span> Tactics Board</strong>
+      <small>Tactics, served hot</small>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button type="button" id="btnPlayTop" class="btn btn-primary">Play animation</button>
+    <button type="button" id="btnExportPngTop" class="btn">Export PNG</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage-wrap" aria-label="Tactics board">
+    <div id="stage" class="stage landscape">
+      <svg id="board" role="img" aria-label="Football tactics pitch with two teams of eleven players"></svg>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p class="help">Drag players and the ball. Pick a drawing tool, then drag on the pitch to draw. Click a player to edit their number and label. Add keyframes, then press Play to animate the move.</p>
+  </section>
+
+  <aside class="panel" aria-label="Board controls">
+    <section class="card">
+      <h2>Board text</h2>
+      <label>Title
+        <input type="text" id="inputTitle" maxlength="60" autocomplete="off">
+      </label>
+      <label>Subtitle
+        <input type="text" id="inputSubtitle" maxlength="80" autocomplete="off">
+      </label>
+      <div class="row">
+        <div class="segmented" role="group" aria-label="Orientation">
+          <button type="button" id="btnLandscape" class="seg">Landscape 16:9</button>
+          <button type="button" id="btnPortrait" class="seg">Portrait 9:16</button>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="chkGuides"> Show five lanes and thirds</label>
+    </section>
+
+    <section class="card">
+      <h2>Formations</h2>
+      <label>Footballtea team (lime)
+        <select id="selHomeFormation"></select>
+      </label>
+      <label>Opponent (coral)
+        <select id="selAwayFormation"></select>
+      </label>
+      <p class="note">Choosing a formation moves that team into shape and updates role labels.</p>
+    </section>
+
+    <section class="card">
+      <h2>Tools</h2>
+      <div class="tool-grid" role="group" aria-label="Drawing tools">
+        <button type="button" class="btn tool" data-tool="move">Move players</button>
+        <button type="button" class="btn tool" data-tool="run">Run arrow</button>
+        <button type="button" class="btn tool" data-tool="pass">Pass arrow</button>
+        <button type="button" class="btn tool" data-tool="zone">Highlight zone</button>
+        <button type="button" class="btn tool" data-tool="erase">Erase drawing</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btnUndo" class="btn">Undo</button>
+        <button type="button" id="btnClearDrawings" class="btn btn-danger">Clear drawings</button>
+      </div>
+    </section>
+
+    <section class="card" id="playerCard">
+      <h2>Selected player</h2>
+      <p id="selectedInfo" class="note">Click any player on the pitch to edit them.</p>
+      <div class="row two">
+        <label>Number
+          <input type="text" id="inputPlayerNumber" maxlength="3" inputmode="numeric" autocomplete="off" disabled>
+        </label>
+        <label>Label
+          <input type="text" id="inputPlayerLabel" maxlength="14" autocomplete="off" disabled>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="chkHighlight" disabled> Pulse highlight on this player</label>
+    </section>
+
+    <section class="card">
+      <h2>Animation keyframes</h2>
+      <div id="frameList" class="frame-list" aria-label="Keyframes"></div>
+      <div class="row">
+        <button type="button" id="btnAddFrame" class="btn">Add frame from current positions</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btnPlay" class="btn btn-primary">Play</button>
+        <button type="button" id="btnStop" class="btn">Stop</button>
+      </div>
+      <label>Speed <span id="speedValue"></span>
+        <input type="range" id="rangeSpeed" min="0.4" max="2.4" step="0.1">
+      </label>
+      <label class="check"><input type="checkbox" id="chkLoop"> Loop animation</label>
+      <p class="note">Demo loaded: 4-3-3 morphing into a 3-2-5. Press Play, then drag players and add your own frames.</p>
+    </section>
+
+    <section class="card">
+      <h2>Export and project</h2>
+      <div class="row wrap">
+        <button type="button" id="btnExportPng" class="btn btn-primary">Export PNG</button>
+        <button type="button" id="btnExportJson" class="btn">Export project JSON</button>
+        <label class="btn file-btn">Import project JSON
+          <input type="file" id="inputImport" accept="application/json,.json" hidden>
+        </label>
+        <button type="button" id="btnReset" class="btn btn-danger">Reset demo</button>
+      </div>
+      <p class="note">Your board autosaves in this browser. Export JSON to keep a backup or move a board to another device.</p>
+    </section>
+  </aside>
+</main>
+
+<footer class="footer">Footballtea Tactics Board. Built for football / soccer breakdowns, Shorts and long videos.</footer>
+<script src="app.js"></script>
+</body>
+</html>
