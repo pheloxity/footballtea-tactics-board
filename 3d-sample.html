@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Footballtea True 3D Sample</title>
+<meta name="description" content="A true 3D WebGL sample for the Footballtea manager game: orbit the camera and watch a 4-3-3 become a 3-2-5.">
+<meta name="theme-color" content="#07182b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #07182b; color: #f4fff0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100dvh; }
+  header { padding: 14px 16px 8px; display: flex; flex-wrap: wrap; gap: 8px 16px;
+    align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h1 .lime { color: #b6f09c; }
+  .sub { margin: 2px 0 0; color: #c9e7bd; font-size: .95rem; }
+  a.back { color: #07182b; background: #b6f09c; font-weight: 700; text-decoration: none;
+    padding: 10px 14px; border-radius: 999px; }
+  #stage { position: relative; flex: 1; min-height: 52dvh; margin: 8px 12px;
+    border-radius: 18px; overflow: hidden; background: #0a2e1a;
+    box-shadow: 0 12px 32px rgba(0,0,0,.45); touch-action: none; }
+  #glcanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #fallback { position: absolute; inset: 0; display: none; place-items: center;
+    text-align: center; padding: 24px; background: #0d2b45; }
+  #fallback.show { display: grid; }
+  #fallback a { color: #b6f09c; font-weight: 700; }
+  .controls { padding: 6px 12px 18px; display: flex; flex-wrap: wrap; gap: 10px;
+    align-items: center; justify-content: center; }
+  button, select { font: inherit; border: 0; border-radius: 999px; padding: 12px 18px;
+    background: #12365a; color: #f4fff0; font-weight: 700; cursor: pointer; min-height: 48px; }
+  button.primary { background: #b6f09c; color: #07182b; }
+  button.active { background: #ffd166; color: #07182b; }
+  button:active { transform: translateY(1px); }
+  label { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+  input[type="range"] { width: min(320px, 70vw); accent-color: #b6f09c; height: 32px; }
+  input[type="checkbox"] { width: 22px; height: 22px; accent-color: #b6f09c; }
+  .hint { width: 100%; text-align: center; color: #c9e7bd; margin: 0; }
+  .group { display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Footballtea <span class="lime">True 3D Sample</span></h1>
+    <p class="sub">Watch the 4-3-3 become a 3-2-5. Tactics, served hot.</p>
+  </div>
+  <a class="back" href="index.html">Back to game</a>
+</header>
+
+<main id="stage">
+  <canvas id="glcanvas" aria-label="3D football pitch with 22 players"></canvas>
+  <div id="fallback" role="alert">
+    <div>
+      <h2>3D is not available on this device</h2>
+      <p>Your browser could not start WebGL, so the true 3D sample cannot run here.</p>
+      <p><a href="index.html">Play the 2.5D manager game instead</a></p>
+    </div>
+  </div>
+</main>
+
+<section class="controls" aria-label="3D sample controls">
+  <p class="hint">Drag to rotate the camera. Pinch or scroll to zoom.</p>
+  <div class="group">
+    <button type="button" id="btnPlay" class="primary">Play</button>
+    <button type="button" id="btnResetCam">Reset camera</button>
+  </div>
+  <div class="group" role="group" aria-label="Camera views">
+    <button type="button" class="cam-btn active" data-cam="broadcast">Broadcast</button>
+    <button type="button" class="cam-btn" data-cam="top">Top</button>
+    <button type="button" class="cam-btn" data-cam="behind">Behind Goal</button>
+  </div>
+  <label>Timeline
+    <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Animation timeline">
+  </label>
+  <label>Speed
+    <select id="speed" aria-label="Animation speed">
+      <option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option>
+      <option value="1.5">1.5x</option>
+      <option value="2">2x</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="loop" checked> Loop</label>
+</section>
+
+<script src="3d-sample.js?v=1"></script>
+</body>
+</html>

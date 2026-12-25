@@ -102,10 +102,27 @@ when a new version is published to GitHub Pages.
   and pans toward the ball while playing (dragging stays accurate, and
   stopping returns to the full pitch).
 - Devices set to reduced motion get calmer bobbing and no camera movement.
-- Honest note: this is a polished 2.5D style built for a lightweight
-  offline app, not true PES-quality realistic 3D models. A future phase
-  could swap the figure renderer for real WebGL/Three.js 3D players
-  without changing boards, saves or the manager game.
+- Honest note: the board view above is a polished 2.5D style built for a
+  lightweight offline app, not true PES-quality realistic 3D models.
+
+### True 3D sample
+
+- Tap **Open True 3D sample** in the Tactics tab (or open `3d-sample.html`).
+  This is genuine 3D: a raw WebGL scene with a perspective camera you can
+  orbit by dragging, pinch/scroll zoom, and Broadcast / Top / Behind Goal
+  camera presets.
+- 22 low-poly 3D players (lime Footballtea vs coral opponents) with heads,
+  jerseys, shorts and articulated arms and legs run a procedural run cycle
+  while the 4-3-3 morphs into a 3-2-5 and the ball moves between the two
+  holding midfielders, then out to the winger. Play/pause, speed, loop and
+  a timeline scrubber are included.
+- No downloads or libraries: the 3D engine is hand-written in
+  `3d-sample.js`, so the sample also works offline in the installed app.
+  Players are identified by kit colour and position; jersey numbers are
+  not drawn in the sample yet.
+- Honest note: these are low-poly procedural players, not PES-realistic
+  models. If the sample feels good, the same engine can grow into the live
+  match view without changing boards, saves or the manager game.
 
 ## Board features
 
@@ -135,6 +152,8 @@ and the root folder.
 - `styles.css` — layout and Footballtea styling
 - `app.js` — board, manager game, challenges and community codes
   (vanilla JavaScript, no external dependencies)
+- `3d-sample.html` + `3d-sample.js` — true 3D WebGL sample (raw WebGL,
+  procedural low-poly players, orbit camera)
 - `manifest.webmanifest` and `service-worker.js` — installable app and
   offline support
 - `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` — app icons
