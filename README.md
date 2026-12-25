@@ -111,15 +111,24 @@ when a new version is published to GitHub Pages.
   This is genuine 3D: a raw WebGL scene with a perspective camera you can
   orbit by dragging, pinch/scroll zoom, and Broadcast / Top / Behind Goal
   camera presets.
-- 22 low-poly 3D players (lime Footballtea vs coral opponents) with heads,
-  jerseys, shorts and articulated arms and legs run a procedural run cycle
-  while the 4-3-3 morphs into a 3-2-5 and the ball moves between the two
-  holding midfielders, then out to the winger. Play/pause, speed, loop and
-  a timeline scrubber are included.
+- 22 low-poly 3D players (lime Footballtea vs coral opponents) with thicker
+  tapered arms and legs, broader shoulders, chest band, collar, sleeve
+  cuffs, side stripes, sock bands, varied hair (cap, mohawk, bald, bun),
+  simple eyes on High graphics, and readable back numbers run a procedural
+  run cycle while the 4-3-3 morphs into a 3-2-5 and the ball moves between
+  the two holding midfielders, then out to the winger. Play/pause, speed,
+  loop and a timeline scrubber are included.
+- Stadium atmosphere: gradient sky, tiered stands with crowd speckle, roofs,
+  FOOTBALLTEA / TACTICS SERVED HOT ad boards, floodlight pylons with glow,
+  checker-mown grass with worn patches, net-grid goals, a larger patched
+  ball, warm lighting, rim light, distance fog and soft fading shadows.
+- **Graphics: High/Low** toggle (remembered). Low is the default on small
+  screens or reduced-motion devices and lowers pixel ratio, crowd/shadow/
+  sphere detail for smoother phone performance.
 - No downloads or libraries: the 3D engine is hand-written in
-  `3d-sample.js`, so the sample also works offline in the installed app.
-  Players are identified by kit colour and position; jersey numbers are
-  not drawn in the sample yet.
+  `3d-sample.js` and every texture (boards, numbers, crowd, glow) is
+  generated on canvas at runtime, so the sample also works offline in the
+  installed app.
 - Honest note: these are low-poly procedural players, not PES-realistic
   models. If the sample feels good, the same engine can grow into the live
   match view without changing boards, saves or the manager game.

@@ -21,7 +21,7 @@
   a.back { color: #07182b; background: #b6f09c; font-weight: 700; text-decoration: none;
     padding: 10px 14px; border-radius: 999px; }
   #stage { position: relative; flex: 1; min-height: 52dvh; margin: 8px 12px;
-    border-radius: 18px; overflow: hidden; background: #0a2e1a;
+    border-radius: 18px; overflow: hidden; background: linear-gradient(180deg, #6fb3e8 0%, #bfe3ff 34%, #e8f6ff 52%, #14532d 78%, #0a2e1a 100%);
     box-shadow: 0 12px 32px rgba(0,0,0,.45); touch-action: none; }
   #glcanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #fallback { position: absolute; inset: 0; display: none; place-items: center;
@@ -85,8 +85,14 @@
     </select>
   </label>
   <label><input type="checkbox" id="loop" checked> Loop</label>
+  <label>Graphics
+    <select id="quality" aria-label="Graphics quality">
+      <option value="high">High</option>
+      <option value="low">Low</option>
+    </select>
+  </label>
 </section>
 
-<script src="3d-sample.js?v=2"></script>
+<script src="3d-sample.js?v=3"></script>
 </body>
 </html>
