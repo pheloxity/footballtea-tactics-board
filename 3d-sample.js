@@ -84,7 +84,7 @@ function clampCamera(cam) {
   return cam;
 }
 var CAM_PRESETS = {
-  broadcast: { azimuth: 0, elevation: 0.55, distance: 98 },
+  broadcast: { azimuth: 0, elevation: 0.52, distance: 86 },
   top: { azimuth: 0, elevation: 1.35, distance: 108 },
   behind: { azimuth: -1.57, elevation: 0.34, distance: 82 }
 };
@@ -147,7 +147,7 @@ var FRAG = [
   "  vec3 n = normalize(vNormal);",
   "  vec3 lightDir = normalize(vec3(0.4, 0.85, 0.35));",
   "  float diffuse = max(dot(n, lightDir), 0.0);",
-  "  float light = 0.48 + 0.62 * diffuse;",
+  "  float light = 0.62 + 0.55 * diffuse;",
   "  gl_FragColor = vec4(vColor.rgb * light, vColor.a);",
   "}"
 ].join("\n");
@@ -351,8 +351,8 @@ var C = {
   surround: col(16, 74, 38), line: col(245, 255, 245),
   post: col(250, 250, 250), net: col(230, 240, 230, 0.16),
   shadow: col(0, 0, 0, 0.28),
-  homeKit: col(150, 220, 70), homeShorts: col(10, 35, 60), homeSocks: col(150, 220, 70),
-  awayKit: col(255, 110, 85), awayShorts: col(250, 250, 250), awaySocks: col(255, 110, 85),
+  homeKit: col(195, 255, 85), homeShorts: col(10, 35, 60), homeSocks: col(195, 255, 85),
+  awayKit: col(255, 85, 65), awayShorts: col(250, 250, 250), awaySocks: col(255, 85, 65),
   boots: col(25, 25, 30), ball: col(250, 250, 250), ballDark: col(30, 35, 45)
 };
 var SKIN = [col(255, 214, 178), col(224, 172, 128), col(180, 124, 84), col(128, 82, 54), col(92, 58, 38)];
@@ -438,8 +438,9 @@ function drawPlayer(team, index, t, dt) {
   var swing = Math.sin(phase) * 0.62 * runAmt;
 
   var cosF = Math.cos(facing), sinF = Math.sin(facing);
+  var S = 1.65; /* exaggerated scale: readable at broadcast distance */
   function local(lx, ly, lz) {
-    return [pos[0] + lx * cosF - lz * sinF, ly, pos[1] + lx * sinF + lz * cosF];
+    return [pos[0] + (lx * cosF - lz * sinF) * S, ly * S, pos[1] + (lx * sinF + lz * cosF) * S];
   }
   var kit = team === "home" ? C.homeKit : C.awayKit;
   var shorts = team === "home" ? C.homeShorts : C.awayShorts;
@@ -448,7 +449,7 @@ function drawPlayer(team, index, t, dt) {
   var hair = HAIR[(index * 2 + (team === "away" ? 1 : 0)) % HAIR.length];
   var fwd = [cosF, 0, sinF], up = [0, 1, 0], side = [-sinF, 0, cosF];
 
-  disc(pos[0], 0.025, pos[1], 0.62, 0.62, C.shadow, true);
+  disc(pos[0], 0.025, pos[1], 1.0, 1.0, C.shadow, true);
 
   /* legs: hip -> knee -> foot, opposite swing */
   [-1, 1].forEach(function (s) {
@@ -460,15 +461,15 @@ function drawPlayer(team, index, t, dt) {
       Math.sin(legSwing) * 0.44 + Math.sin(shinAngle) * 0.44,
       Math.max(0.07, 0.94 + bob - Math.cos(legSwing) * 0.44 - Math.cos(shinAngle) * 0.44),
       s * 0.19);
-    limb(hip, knee, 0.11, skin);
-    limb(knee, foot, 0.085, socks);
-    var boot = [foot[0] + fwd[0] * 0.09, 0.06, foot[2] + fwd[2] * 0.09];
-    orientedBox(boot[0], boot[1], boot[2], fwd, up, side, 0.17, 0.06, 0.09, C.boots);
+    limb(hip, knee, 0.17, skin);
+    limb(knee, foot, 0.13, socks);
+    var boot = [foot[0] + fwd[0] * 0.15, 0.09, foot[2] + fwd[2] * 0.15];
+    orientedBox(boot[0], boot[1], boot[2], fwd, up, side, 0.27, 0.09, 0.14, C.boots);
   });
 
   /* shorts + torso */
-  frustum(pos[0], 0.98 + bob, pos[1], fwd, up, side, [0.20, 0.30], [0.18, 0.27], 0.15, shorts);
-  frustum(pos[0], 1.28 + bob, pos[1], fwd, up, side, [0.19, 0.27], [0.16, 0.33], 0.27, kit);
+  frustum(pos[0], (0.98 + bob) * S, pos[1], fwd, up, side, [0.32, 0.48], [0.29, 0.44], 0.24, shorts);
+  frustum(pos[0], (1.28 + bob) * S, pos[1], fwd, up, side, [0.31, 0.44], [0.26, 0.54], 0.44, kit);
 
   /* arms: shoulder -> elbow -> hand, swing opposite to same-side leg */
   [-1, 1].forEach(function (s) {
@@ -479,21 +480,21 @@ function drawPlayer(team, index, t, dt) {
       Math.sin(armSwing) * 0.30 + Math.sin(armSwing - 0.5) * 0.28,
       1.48 + bob - Math.cos(armSwing) * 0.30 - Math.cos(armSwing - 0.5) * 0.28,
       s * 0.44);
-    limb(shoulder, elbow, 0.09, kit);
-    limb(elbow, hand, 0.07, skin);
+    limb(shoulder, elbow, 0.14, kit);
+    limb(elbow, hand, 0.11, skin);
   });
 
   /* head + hair cap */
   var head = local(0.02, 1.72 + bob, 0);
-  sphere(head[0], head[1], head[2], 0.21, 0.23, 0.21, skin, null);
+  sphere(head[0], head[1], head[2], 0.34, 0.37, 0.34, skin, null);
   var hairC = local(-0.03, 1.84 + bob, 0);
-  sphere(hairC[0], hairC[1], hairC[2], 0.22, 0.14, 0.22, hair, null);
+  sphere(hairC[0], hairC[1], hairC[2], 0.36, 0.23, 0.36, hair, null);
 }
 
 function drawBall(t) {
   var b = ballPositionAt(t);
-  disc(b.x, 0.03, b.z, 0.34, 0.34, C.shadow, true);
-  sphere(b.x, b.y, b.z, 0.22, 0.22, 0.22, C.ball, C.ballDark, Math.floor(t * 24));
+  disc(b.x, 0.03, b.z, 0.52, 0.52, C.shadow, true);
+  sphere(b.x, Math.max(b.y, 0.34), b.z, 0.34, 0.34, 0.34, C.ball, C.ballDark, Math.floor(t * 24));
 }
 
 /* ---------- matrices ---------- */
@@ -533,7 +534,7 @@ function multiply(a, b) {
 }
 
 /* ---------- state & controls ---------- */
-var camera = { azimuth: 0, elevation: 0.55, distance: 98 };
+var camera = { azimuth: 0, elevation: 0.52, distance: 86 };
 var playing = false;
 var direction = 1;
 var animT = 0;
