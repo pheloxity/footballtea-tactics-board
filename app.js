@@ -1033,6 +1033,7 @@ els.btnReset.addEventListener("click", function () {
 
 var LIVE_URL = "https://pheloxity.github.io/footballtea-tactics-board/";
 var MANAGER_KEY = "footballtea-manager-v1";
+var MANAGER_BACKUP_KEY = "footballtea-manager-backup-v2";
 var STYLES = {
   "High Press": { desc: "Win the ball high up the pitch. Exciting, but tiring.", best: ["4-3-3", "4-2-3-1"] },
   "Possession": { desc: "Keep the ball, control the game, wait for the gap.", best: ["4-3-3", "3-2-5"] },
@@ -1079,20 +1080,44 @@ function defaultManager() {
     displayName: "", wizardTouched: {},
     xp: 0, seasonNumber: 1, objectivesClaimed: {}, achievements: {},
     trainingFocus: null, squadOverrides: {}, playerCondition: {},
-    market: [], marketRefreshes: 0, resultsHistory: [], lastReward: ""
+    market: [], marketRefreshes: 0, resultsHistory: [], lastReward: "", schemaVersion: 2
   };
 }
 var managerState = defaultManager();
 try {
   var savedManager = window.localStorage.getItem(MANAGER_KEY);
-  if (savedManager) {
-    var parsedManager = JSON.parse(savedManager);
-    if (parsedManager && typeof parsedManager === "object") {
-      Object.keys(managerState).forEach(function (k) {
-        if (parsedManager[k] !== undefined) managerState[k] = parsedManager[k];
-      });
-    }
+  var backupManager = window.localStorage.getItem(MANAGER_BACKUP_KEY);
+  var parsedManager = savedManager ? JSON.parse(savedManager) : null;
+  var parsedBackup = backupManager ? JSON.parse(backupManager) : null;
+  if (parsedManager && typeof parsedManager === "object") {
+    Object.keys(managerState).forEach(function (k) {
+      if (parsedManager[k] !== undefined) managerState[k] = parsedManager[k];
+    });
   }
+  /* If an older cached script overwrote the save and stripped newer
+     progression fields, restore them from the backup copy. Coins, season
+     and profile stay from the primary save, which may be newer. */
+  if (parsedBackup && typeof parsedBackup === "object" && parsedBackup.schemaVersion >= 2) {
+    if (isFinite(parsedBackup.xp) && parsedBackup.xp > (managerState.xp || 0)) managerState.xp = parsedBackup.xp;
+    ["achievements", "objectivesClaimed"].forEach(function (k) {
+      var merged = {};
+      [parsedBackup[k], managerState[k]].forEach(function (src) {
+        if (src && typeof src === "object") Object.keys(src).forEach(function (key) { merged[key] = src[key]; });
+      });
+      managerState[k] = merged;
+    });
+    if (Array.isArray(parsedBackup.resultsHistory) &&
+        parsedBackup.resultsHistory.length > (managerState.resultsHistory || []).length) {
+      managerState.resultsHistory = parsedBackup.resultsHistory;
+    }
+    if (parsedBackup.squadOverrides && Object.keys(parsedBackup.squadOverrides).length &&
+        !Object.keys(managerState.squadOverrides || {}).length) {
+      managerState.squadOverrides = parsedBackup.squadOverrides;
+    }
+    if (!managerState.profile && parsedBackup.profile) managerState.profile = parsedBackup.profile;
+    if (!managerState.season && parsedBackup.season) managerState.season = parsedBackup.season;
+  }
+  managerState.schemaVersion = 2;
 } catch (e) { /* fresh manager state */ }
 normalizeManagerState();
 
@@ -1132,7 +1157,12 @@ function normalizeManagerState() {
   }).slice(-50);
 }
 function saveManager() {
-  try { window.localStorage.setItem(MANAGER_KEY, JSON.stringify(managerState)); } catch (e) {}
+  managerState.schemaVersion = 2;
+  try {
+    var serialized = JSON.stringify(managerState);
+    window.localStorage.setItem(MANAGER_KEY, serialized);
+    window.localStorage.setItem(MANAGER_BACKUP_KEY, serialized);
+  } catch (e) {}
   var coinEl = document.getElementById("coinBalance");
   if (coinEl) coinEl.textContent = "Coins: " + managerState.coins;
 }

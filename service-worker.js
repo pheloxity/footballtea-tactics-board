@@ -3,12 +3,12 @@
 /* Footballtea Tactics Board offline support.
    Bump CACHE_NAME whenever the program files change so installed apps
    pick up the new version instead of serving a stale copy. */
-var CACHE_NAME = "footballtea-tactics-board-v6";
+var CACHE_NAME = "footballtea-tactics-board-v7";
 var APP_FILES = [
   "./",
   "./index.html",
-  "./styles.css?v=5",
-  "./app.js?v=6",
+  "./styles.css?v=6",
+  "./app.js?v=7",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",
@@ -52,6 +52,21 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
+  /* Code and markup are network-first so an update never mixes an old
+     script with a new page. Images stay cache-first for speed/offline. */
+  var isCode = /\.(?:html|js|css|webmanifest)$/.test(url.pathname);
+  if (isCode) {
+    event.respondWith(
+      fetch(request).then(function (response) {
+        if (response && response.ok) {
+          var copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); });
+        }
+        return response;
+      }).catch(function () { return caches.match(request); })
+    );
+    return;
+  }
   event.respondWith(
     caches.match(request).then(function (cached) {
       var network = fetch(request).then(function (response) {
