@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Footballtea Tactics Board</title>
-<meta name="description" content="Animated football / soccer tactics board by Footballtea. Drag players, draw runs and passes, build keyframe animations and export boards for Shorts and long videos.">
+<title>Footballtea Tactics Board — Manager Game</title>
+<meta name="description" content="Footballtea manager game and animated football / soccer tactics board. Create your club, build tactics, complete challenges and compete with friends.">
 <meta name="theme-color" content="#07182b">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -13,130 +13,339 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Footballtea">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
-<body>
+<body data-view="tactics">
 <header class="topbar">
   <div class="brand">
     <span class="brand-mark" aria-hidden="true"></span>
     <div>
-      <strong>Football<span class="lime">tea</span> Tactics Board</strong>
+      <strong>Football<span class="lime">tea</span> Manager</strong>
       <small>Tactics, served hot</small>
     </div>
   </div>
   <div class="topbar-actions">
+    <span id="coinBalance" class="coin-balance" title="Coins earned from challenges and matches">Coins: 0</span>
     <button type="button" id="btnInstall" class="btn">Install app</button>
     <button type="button" id="btnPlayTop" class="btn btn-primary">Play animation</button>
     <button type="button" id="btnExportPngTop" class="btn">Export PNG</button>
   </div>
 </header>
 
+<nav class="manager-nav" aria-label="Manager game">
+  <button type="button" class="nav-tab" data-view="club">My Club</button>
+  <button type="button" class="nav-tab" data-view="matchday">Matchday</button>
+  <button type="button" class="nav-tab" data-view="tactics">Tactics</button>
+  <button type="button" class="nav-tab" data-view="challenges">Challenges</button>
+  <button type="button" class="nav-tab" data-view="community">Community</button>
+  <button type="button" class="nav-tab" data-view="league">League Table</button>
+</nav>
+
 <main class="layout">
   <section class="stage-wrap" aria-label="Tactics board">
+    <div id="challengeBanner" class="challenge-banner" hidden></div>
     <div id="stage" class="stage landscape">
       <svg id="board" role="img" aria-label="Football tactics pitch with two teams of eleven players"></svg>
     </div>
     <p id="status" class="status" role="status" aria-live="polite"></p>
-    <p class="help">Drag players and the ball. Pick a drawing tool, then drag on the pitch to draw. Click a player to edit their number and label. Add keyframes, then press Play to animate the move.</p>
+    <p class="help">Drag players and the ball. Pick a drawing tool, then drag on the pitch to draw. Add keyframes, then press Play to animate the move.</p>
   </section>
 
-  <aside class="panel" aria-label="Board controls">
-    <section class="card">
-      <h2>Board text</h2>
-      <label>Title
-        <input type="text" id="inputTitle" maxlength="60" autocomplete="off">
-      </label>
-      <label>Subtitle
-        <input type="text" id="inputSubtitle" maxlength="80" autocomplete="off">
-      </label>
-      <div class="row">
-        <div class="segmented" role="group" aria-label="Orientation">
-          <button type="button" id="btnLandscape" class="seg">Landscape 16:9</button>
-          <button type="button" id="btnPortrait" class="seg">Portrait 9:16</button>
+  <aside class="panel" aria-label="Game controls">
+
+    <!-- MY CLUB -->
+    <div class="view" id="view-club">
+      <section class="card" id="clubSetupCard">
+        <h2>Create your club</h2>
+        <ol class="wizard-steps" id="wizardSteps">
+          <li data-step="1">Name your club</li>
+          <li data-step="2">Pick a style</li>
+          <li data-step="3">Pick a formation</li>
+          <li data-step="4">Play first match</li>
+        </ol>
+        <label>Manager name
+          <input type="text" id="inputManagerName" maxlength="24" placeholder="e.g. Joshua" autocomplete="off">
+        </label>
+        <label>Club name
+          <input type="text" id="inputClubName" maxlength="28" placeholder="e.g. Tea Town FC" autocomplete="off">
+        </label>
+        <p class="field-label">Badge colour</p>
+        <div class="colour-row" id="badgeColours" role="group" aria-label="Badge colour"></div>
+        <label>Playing style
+          <select id="selStyle"></select>
+        </label>
+        <label>Preferred formation
+          <select id="selClubFormation"></select>
+        </label>
+        <button type="button" id="btnCreateClub" class="btn btn-primary btn-big">Create my club</button>
+        <p class="note" id="clubSetupHint">Step 1 of 4: give your manager and club a name.</p>
+      </section>
+
+      <section class="card" id="clubCard" hidden>
+        <h2>My club</h2>
+        <div id="clubSummary"></div>
+        <div class="row">
+          <button type="button" id="btnGoMatchday" class="btn btn-primary">Go to Matchday</button>
+          <button type="button" id="btnGoTactics" class="btn">Edit tactics</button>
         </div>
-      </div>
-      <label class="check"><input type="checkbox" id="chkGuides"> Show five lanes and thirds</label>
-    </section>
-
-    <section class="card">
-      <h2>Formations</h2>
-      <label>Footballtea team (lime)
-        <select id="selHomeFormation"></select>
-      </label>
-      <label>Opponent (coral)
-        <select id="selAwayFormation"></select>
-      </label>
-      <p class="note">Choosing a formation moves that team into shape and updates role labels.</p>
-    </section>
-
-    <section class="card">
-      <h2>Tools</h2>
-      <div class="tool-grid" role="group" aria-label="Drawing tools">
-        <button type="button" class="btn tool" data-tool="move">Move players</button>
-        <button type="button" class="btn tool" data-tool="run">Run arrow</button>
-        <button type="button" class="btn tool" data-tool="pass">Pass arrow</button>
-        <button type="button" class="btn tool" data-tool="zone">Highlight zone</button>
-        <button type="button" class="btn tool" data-tool="erase">Erase drawing</button>
-      </div>
-      <div class="row">
-        <button type="button" id="btnUndo" class="btn">Undo</button>
-        <button type="button" id="btnClearDrawings" class="btn btn-danger">Clear drawings</button>
-      </div>
-    </section>
-
-    <section class="card" id="playerCard">
-      <h2>Selected player</h2>
-      <p id="selectedInfo" class="note">Click any player on the pitch to edit them.</p>
-      <div class="row two">
-        <label>Number
-          <input type="text" id="inputPlayerNumber" maxlength="3" inputmode="numeric" autocomplete="off" disabled>
+        <label>Change playing style
+          <select id="selStyleChange"></select>
         </label>
-        <label>Label
-          <input type="text" id="inputPlayerLabel" maxlength="14" autocomplete="off" disabled>
-        </label>
-      </div>
-      <label class="check"><input type="checkbox" id="chkHighlight" disabled> Pulse highlight on this player</label>
-    </section>
+        <p class="note" id="styleHint"></p>
+        <div id="tacticUpgrades"></div>
+      </section>
 
-    <section class="card">
-      <h2>Animation keyframes</h2>
-      <div id="frameList" class="frame-list" aria-label="Keyframes"></div>
-      <div class="row">
-        <button type="button" id="btnAddFrame" class="btn">Add frame from current positions</button>
-      </div>
-      <div class="row">
-        <button type="button" id="btnPlay" class="btn btn-primary">Play</button>
-        <button type="button" id="btnStop" class="btn">Stop</button>
-      </div>
-      <label>Speed <span id="speedValue"></span>
-        <input type="range" id="rangeSpeed" min="0.4" max="2.4" step="0.1">
-      </label>
-      <label class="check"><input type="checkbox" id="chkLoop"> Loop animation</label>
-      <p class="note">Demo loaded: 4-3-3 morphing into a 3-2-5. Press Play, then drag players and add your own frames.</p>
-    </section>
+      <section class="card" id="squadCard" hidden>
+        <h2>Squad</h2>
+        <p class="note">Fictional players. Earn coins from challenges and matches, then upgrade a player to raise your team rating. No real money.</p>
+        <div id="squadList" class="squad-list"></div>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Export and project</h2>
-      <div class="row wrap">
-        <button type="button" id="btnExportPng" class="btn btn-primary">Export PNG</button>
-        <button type="button" id="btnExportJson" class="btn">Export project JSON</button>
-        <label class="btn file-btn">Import project JSON
-          <input type="file" id="inputImport" accept="application/json,.json" hidden>
+    <!-- MATCHDAY -->
+    <div class="view" id="view-matchday">
+      <section class="card">
+        <h2>Matchday</h2>
+        <div id="fixtureBox"></div>
+        <button type="button" id="btnPlayMatch" class="btn btn-primary btn-big">Play match</button>
+        <div id="matchResult" class="match-result"></div>
+        <p class="note">Results use your team rating, formation matchup, playing style matchup and your best challenge score, plus a little luck. CPU managers are computer teams, clearly labelled.</p>
+      </section>
+      <section class="card">
+        <h2>Season</h2>
+        <div id="seasonBox"></div>
+        <button type="button" id="btnResetSeason" class="btn btn-danger">Reset season</button>
+      </section>
+    </div>
+
+    <!-- TACTICS / CREATE -->
+    <div class="view" id="view-tactics">
+      <section class="card">
+        <h2>Beginner guide</h2>
+        <div class="row">
+          <div class="segmented" role="group" aria-label="Experience mode">
+            <button type="button" id="btnBeginner" class="seg">Beginner</button>
+            <button type="button" id="btnPro" class="seg">Pro</button>
+          </div>
+        </div>
+        <ol class="guide-steps" id="guideSteps">
+          <li data-guide="formation">Pick a formation</li>
+          <li data-guide="move">Move a player</li>
+          <li data-guide="draw">Draw a run or pass</li>
+          <li data-guide="frame">Add a frame</li>
+          <li data-guide="play">Play or share</li>
+        </ol>
+        <p class="next-step" id="nextStepHint"></p>
+      </section>
+
+      <section class="card">
+        <h2>One-tap tactics</h2>
+        <p class="note">Start from a ready-made tactic, then make it yours.</p>
+        <div id="templateList" class="template-list"></div>
+      </section>
+
+      <section class="card">
+        <h2>Board text</h2>
+        <label>Title
+          <input type="text" id="inputTitle" maxlength="60" autocomplete="off">
         </label>
-        <button type="button" id="btnReset" class="btn btn-danger">Reset demo</button>
-      </div>
-      <p class="note">Your board autosaves in this browser. Export JSON to keep a backup or move a board to another device.</p>
-    </section>
+        <label>Subtitle
+          <input type="text" id="inputSubtitle" maxlength="80" autocomplete="off">
+        </label>
+        <div class="row">
+          <div class="segmented" role="group" aria-label="Orientation">
+            <button type="button" id="btnLandscape" class="seg">Landscape 16:9</button>
+            <button type="button" id="btnPortrait" class="seg">Portrait 9:16</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="chkGuides"> Show five lanes and thirds</label>
+      </section>
+
+      <section class="card">
+        <h2>Formations</h2>
+        <label>Your team (lime)
+          <select id="selHomeFormation"></select>
+        </label>
+        <label>Opponent (coral)
+          <select id="selAwayFormation"></select>
+        </label>
+        <p class="note">Choosing a formation moves that team into shape and updates role labels.</p>
+      </section>
+
+      <section class="card">
+        <h2>Tools</h2>
+        <div class="tool-grid" role="group" aria-label="Drawing tools">
+          <button type="button" class="btn tool" data-tool="move">Move players</button>
+          <button type="button" class="btn tool" data-tool="run">Run arrow</button>
+          <button type="button" class="btn tool" data-tool="pass">Pass arrow</button>
+          <button type="button" class="btn tool" data-tool="zone">Highlight zone</button>
+          <button type="button" class="btn tool" data-tool="erase">Erase drawing</button>
+        </div>
+        <div class="row">
+          <button type="button" id="btnUndo" class="btn">Undo</button>
+          <button type="button" id="btnClearDrawings" class="btn btn-danger">Clear drawings</button>
+        </div>
+      </section>
+
+      <section class="card pro-only" id="playerCard">
+        <h2>Selected player</h2>
+        <p id="selectedInfo" class="note">Click any player on the pitch to edit them.</p>
+        <div class="row two">
+          <label>Number
+            <input type="text" id="inputPlayerNumber" maxlength="3" inputmode="numeric" autocomplete="off" disabled>
+          </label>
+          <label>Label
+            <input type="text" id="inputPlayerLabel" maxlength="14" autocomplete="off" disabled>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="chkHighlight" disabled> Pulse highlight on this player</label>
+      </section>
+
+      <section class="card">
+        <h2>Animation frames</h2>
+        <div id="frameList" class="frame-list" aria-label="Keyframes"></div>
+        <div class="row">
+          <button type="button" id="btnAddFrame" class="btn">Add frame from current positions</button>
+        </div>
+        <div class="row">
+          <button type="button" id="btnPlay" class="btn btn-primary">Play</button>
+          <button type="button" id="btnStop" class="btn">Stop</button>
+        </div>
+        <div class="pro-only">
+          <label>Speed <span id="speedValue"></span>
+            <input type="range" id="rangeSpeed" min="0.4" max="2.4" step="0.1">
+          </label>
+          <label class="check"><input type="checkbox" id="chkLoop"> Loop animation</label>
+        </div>
+        <p class="note">Demo loaded: 4-3-3 morphing into a 3-2-5. Press Play, then drag players and add your own frames.</p>
+      </section>
+
+      <section class="card">
+        <h2>Share and export</h2>
+        <div class="row wrap">
+          <button type="button" id="btnShareBoard" class="btn btn-primary">Copy share link</button>
+          <button type="button" id="btnExportPng" class="btn">Export PNG</button>
+        </div>
+        <label>Share link (anyone opening it sees this exact board)
+          <textarea id="shareLinkOut" rows="3" readonly></textarea>
+        </label>
+        <div class="pro-only">
+          <div class="row wrap">
+            <button type="button" id="btnExportJson" class="btn">Export project JSON</button>
+            <label class="btn file-btn">Import project JSON
+              <input type="file" id="inputImport" accept="application/json,.json" hidden>
+            </label>
+            <button type="button" id="btnReset" class="btn btn-danger">Reset demo</button>
+          </div>
+          <p class="note">Your board autosaves in this browser. Export JSON to keep a backup or move a board to another device.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- CHALLENGES -->
+    <div class="view" id="view-challenges">
+      <section class="card">
+        <h2>Tactics challenges</h2>
+        <p class="note">Pick a challenge, build the tactic on the board, and watch your score rise as you tick off each requirement. Bronze 50+, Silver 70+, Gold 85+.</p>
+        <div id="challengeList" class="challenge-list"></div>
+      </section>
+      <section class="card" id="challengeDetail" hidden>
+        <h2 id="challengeTitle">Challenge</h2>
+        <p id="challengeBrief" class="note"></p>
+        <div class="score-row">
+          <span class="score-big" id="challengeScore">0</span>
+          <span id="challengeBadge" class="badge-chip">No badge yet</span>
+          <span id="challengeTimer" class="timer">0:00</span>
+        </div>
+        <ul id="challengeChecklist" class="checklist"></ul>
+        <label>Your display name
+          <input type="text" id="inputDisplayName" maxlength="24" placeholder="e.g. Joshua" autocomplete="off">
+        </label>
+        <div class="row">
+          <button type="button" id="btnGoEditBoard" class="btn">Edit on board</button>
+          <button type="button" id="btnSubmitScore" class="btn btn-primary">Submit score</button>
+        </div>
+        <label>Your score code (send it to a rival)
+          <textarea id="scoreCodeOut" rows="3" readonly></textarea>
+        </label>
+        <div class="row">
+          <button type="button" id="btnCopyScoreCode" class="btn">Copy score code</button>
+          <button type="button" id="btnCopyResultText" class="btn">Copy result text</button>
+        </div>
+        <label>Result text for YouTube comments
+          <textarea id="resultTextOut" rows="4" readonly></textarea>
+        </label>
+      </section>
+      <section class="card">
+        <h2>Leaderboard (this device)</h2>
+        <div id="leaderboardBox"></div>
+      </section>
+    </div>
+
+    <!-- COMMUNITY -->
+    <div class="view" id="view-community">
+      <section class="card">
+        <h2>Community beta</h2>
+        <p class="note"><strong>Works now:</strong> share board links, challenge invite links, score codes and team codes, so real friends can compete with you today. <strong>Phase 2:</strong> global accounts, online leagues and a public gallery need a backend server, so they are not live yet. No fake online users here.</p>
+      </section>
+      <section class="card">
+        <h2>Challenge a friend</h2>
+        <label>Challenge
+          <select id="selInviteChallenge"></select>
+        </label>
+        <button type="button" id="btnCopyInvite" class="btn btn-primary btn-big">Copy invite link</button>
+        <label>Invite link
+          <textarea id="inviteLinkOut" rows="3" readonly></textarea>
+        </label>
+        <label>Paste a rival score code
+          <textarea id="scoreCodeIn" rows="3" placeholder="FT-SCORE-..."></textarea>
+        </label>
+        <button type="button" id="btnImportScore" class="btn btn-big">Import rival score</button>
+        <div id="headToHeadBox" class="match-result"></div>
+      </section>
+      <section class="card">
+        <h2>Your team code</h2>
+        <p class="note">Send your club to a friend. They import it, play you head-to-head, and you join their league table.</p>
+        <button type="button" id="btnCopyTeamCode" class="btn btn-primary btn-big">Copy my team code</button>
+        <label>My team code
+          <textarea id="teamCodeOut" rows="3" readonly></textarea>
+        </label>
+        <button type="button" id="btnCopyTeamLink" class="btn">Copy team invite link</button>
+        <label>Paste a rival team code
+          <textarea id="teamCodeIn" rows="3" placeholder="FT-TEAM-..."></textarea>
+        </label>
+        <button type="button" id="btnImportTeam" class="btn btn-big">Import rival club</button>
+        <div id="rivalBox"></div>
+      </section>
+      <section class="card">
+        <h2>Share your board</h2>
+        <button type="button" id="btnShareBoard2" class="btn btn-primary btn-big">Copy board share link</button>
+        <label>Board share link
+          <textarea id="shareLinkOut2" rows="3" readonly></textarea>
+        </label>
+      </section>
+    </div>
+
+    <!-- LEAGUE -->
+    <div class="view" id="view-league">
+      <section class="card">
+        <h2>League table</h2>
+        <div id="leagueBox"></div>
+        <p class="note">CPU managers are computer teams. Imported friends appear with a Friend tag. Global online leagues are phase 2.</p>
+        <button type="button" id="btnLeagueMatchday" class="btn btn-primary btn-big">Play next match</button>
+      </section>
+    </div>
+
   </aside>
 </main>
 
-<footer class="footer">Footballtea Tactics Board. Built for football / soccer breakdowns, Shorts and long videos.</footer>
+<footer class="footer">Footballtea Manager. Built for football / soccer fans, Shorts and long videos. Tactics, served hot.</footer>
 <script>
 window.addEventListener("error", function (e) {
   var s = document.getElementById("status");
   if (s && !s.textContent) s.textContent = "Board error: " + (e.message || "script failed to start");
 });
 </script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

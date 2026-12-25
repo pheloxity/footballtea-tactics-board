@@ -395,6 +395,7 @@ function render() {
   });
 
   renderFrameList();
+  if (typeof updateExtras === "function") updateExtras();
 }
 
 function drawZone(parent, d) {
@@ -662,6 +663,7 @@ function togglePlay() {
   var t = animTiming();
   if (anim.offset >= t.total) anim.offset = 0;
   anim.playing = true;
+  markProgress("play");
   anim.startedAt = performance.now();
   updatePlayButtons();
   setStatus("Playing " + state.frames.length + " frames. Press Pause to hold a shape.");
@@ -771,6 +773,7 @@ function endDrag() {
     }
     if (bigEnough) {
       state.drawings.push(d);
+      markProgress("draw");
       setStatus(d.type === "zone" ? "Highlight zone added." : (d.type === "pass" ? "Pass arrow added." : "Run arrow added."));
     } else {
       undoHistory.pop();
@@ -779,6 +782,7 @@ function endDrag() {
     previewDrawing = null;
   }
   if ((drag.kind === "player" || drag.kind === "ball") && !drag.moved) undoHistory.pop();
+  if (drag.kind === "player" && drag.moved) markProgress("move");
   drag = null;
   render(); save();
 }
@@ -823,6 +827,7 @@ function applyFormation(teamKey, formationName) {
     p.highlight = state.teams[teamKey].players[i].highlight;
   });
   state.teams[teamKey] = fresh;
+  markProgress("formation");
   render(); save(); syncPlayerEditor();
   setStatus((teamKey === "home" ? "Footballtea team" : "Opponent") + " set to " + formationName + ".");
 }
@@ -891,6 +896,7 @@ els.btnAddFrame.addEventListener("click", function () {
   pushHistory();
   var frame = captureFrame(state, "Frame " + (state.frames.length + 1));
   state.frames.push(frame);
+  markProgress("frame");
   activeFrameIndex = state.frames.length - 1;
   render(); save();
   setStatus(frame.name + " added. Move players, add another frame, then press Play.");
@@ -1022,6 +1028,1118 @@ els.btnReset.addEventListener("click", function () {
   setStatus("Demo reset: 4-3-3 to 3-2-5. Press Play.");
 });
 
+
+/* ---------- Manager game, beginner guide, challenges, community ---------- */
+
+var LIVE_URL = "https://pheloxity.github.io/footballtea-tactics-board/";
+var MANAGER_KEY = "footballtea-manager-v1";
+var STYLES = {
+  "High Press": { desc: "Win the ball high up the pitch. Exciting, but tiring.", best: ["4-3-3", "4-2-3-1"] },
+  "Possession": { desc: "Keep the ball, control the game, wait for the gap.", best: ["4-3-3", "3-2-5"] },
+  "Counter-Attack": { desc: "Defend deep, then break fast when you win it.", best: ["4-4-2", "3-5-2"] },
+  "Park the Bus": { desc: "Everyone back. Hard to beat, hard to score.", best: ["5-3-2", "4-4-2"] }
+};
+var BADGE_COLOURS = ["#b6f09c", "#ffd166", "#ff7a66", "#6ec6ff", "#ffffff", "#c39bff"];
+var SQUAD_BASE = [
+  ["A. Rivers", "GK", 74, 42, 68, 76], ["J. Okafor", "LB", 72, 81, 70, 73],
+  ["M. Doyle", "LCB", 75, 58, 66, 80], ["T. Mensah", "RCB", 74, 62, 64, 79],
+  ["L. Hart", "RB", 71, 83, 69, 70], ["S. Adeyemi", "DM", 76, 66, 78, 77],
+  ["R. Collins", "LCM", 75, 72, 82, 68], ["K. Boateng", "RCM", 74, 78, 76, 66],
+  ["D. Silva-Rey", "LW", 77, 88, 79, 48], ["E. Novak", "ST", 78, 80, 70, 45],
+  ["N. Fraser", "RW", 76, 87, 77, 50]
+];
+var CPU_CLUBS = [
+  ["Northgate United", "CPU Manager Rex", 76, "High Press", "4-3-3"],
+  ["Harbour City", "CPU Manager Mina", 74, "Possession", "4-2-3-1"],
+  ["Ironfield Rovers", "CPU Manager Bruno", 73, "Park the Bus", "5-3-2"],
+  ["Velocity FC", "CPU Manager Zara", 75, "Counter-Attack", "3-5-2"],
+  ["Kingsway Athletic", "CPU Manager Otto", 72, "Possession", "4-4-2"],
+  ["Redbridge Town", "CPU Manager Lena", 74, "High Press", "4-2-3-1"],
+  ["Stonewall FC", "CPU Manager Gus", 71, "Park the Bus", "4-4-2"]
+];
+
+function defaultManager() {
+  return {
+    profile: null, coins: 100, upgrades: {}, tacticLevels: {}, unlockedStyles: [],
+    season: null, leaderboard: [], best: {}, progress: {}, mode: "beginner",
+    displayName: "", wizardTouched: {}
+  };
+}
+var managerState = defaultManager();
+try {
+  var savedManager = window.localStorage.getItem(MANAGER_KEY);
+  if (savedManager) {
+    var parsedManager = JSON.parse(savedManager);
+    if (parsedManager && typeof parsedManager === "object") {
+      Object.keys(managerState).forEach(function (k) {
+        if (parsedManager[k] !== undefined) managerState[k] = parsedManager[k];
+      });
+    }
+  }
+} catch (e) { /* fresh manager state */ }
+
+function saveManager() {
+  try { window.localStorage.setItem(MANAGER_KEY, JSON.stringify(managerState)); } catch (e) {}
+  var coinEl = document.getElementById("coinBalance");
+  if (coinEl) coinEl.textContent = "Coins: " + managerState.coins;
+}
+function markProgress(key) {
+  if (!managerState.progress[key]) { managerState.progress[key] = true; saveManager(); }
+  updateGuide();
+}
+function esc(str) {
+  return String(str == null ? "" : str).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function encodePayload(obj) {
+  var json = JSON.stringify(obj);
+  var b64 = window.btoa(unescape(encodeURIComponent(json)));
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decodePayload(str) {
+  var b64 = String(str).trim().replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4) b64 += "=";
+  return JSON.parse(decodeURIComponent(escape(window.atob(b64))));
+}
+function copyText(text, textarea, message) {
+  if (textarea) { textarea.value = text; }
+  function done() { setStatus(message); markProgress("play"); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(function () {
+      if (textarea) { textarea.focus(); textarea.select(); }
+      setStatus(message + " If it did not copy, select the text in the box and copy it.");
+      markProgress("play");
+    });
+  } else {
+    if (textarea) { textarea.focus(); textarea.select(); try { document.execCommand("copy"); } catch (e) {} }
+    done();
+  }
+}
+function baseUrl() {
+  if (window.location.protocol.indexOf("http") === 0) {
+    return window.location.origin + window.location.pathname;
+  }
+  return LIVE_URL;
+}
+function shareBoardLink() { return baseUrl() + "#board=" + encodePayload(state); }
+
+/* ----- Views and mode ----- */
+function setView(name) {
+  document.body.setAttribute("data-view", name);
+  document.querySelectorAll(".nav-tab").forEach(function (tab) {
+    tab.classList.toggle("active", tab.getAttribute("data-view") === name);
+  });
+  ["club", "matchday", "tactics", "challenges", "community", "league"].forEach(function (v) {
+    var elx = document.getElementById("view-" + v);
+    if (elx) elx.classList.toggle("active", v === name);
+  });
+}
+function setMode(mode) {
+  managerState.mode = mode === "pro" ? "pro" : "beginner";
+  document.body.classList.toggle("beginner", managerState.mode === "beginner");
+  var b = document.getElementById("btnBeginner"), p = document.getElementById("btnPro");
+  if (b) b.classList.toggle("active", managerState.mode === "beginner");
+  if (p) p.classList.toggle("active", managerState.mode === "pro");
+  saveManager();
+}
+
+/* ----- Beginner guide ----- */
+var GUIDE = [
+  ["formation", "Pick a formation", "Next step: tap a formation under Formations, or tap a one-tap tactic."],
+  ["move", "Move a player", "Next step: drag any lime player to a new spot on the pitch."],
+  ["draw", "Draw a run or pass", "Next step: tap Run arrow or Pass arrow, then drag on the pitch."],
+  ["frame", "Add a frame", "Next step: tap Add frame from current positions, then move players again."],
+  ["play", "Play or share", "Next step: press Play to watch it move, or copy a share link for a friend."]
+];
+function updateGuide() {
+  var list = document.getElementById("guideSteps");
+  if (!list) return;
+  if (state.drawings.length) managerState.progress.draw = true;
+  var next = null;
+  GUIDE.forEach(function (g) {
+    var li = list.querySelector('[data-guide="' + g[0] + '"]');
+    var done = !!managerState.progress[g[0]];
+    if (li) {
+      li.classList.toggle("done", done);
+      li.classList.toggle("current", !done && !next);
+    }
+    if (!done && !next) next = g;
+  });
+  var hint = document.getElementById("nextStepHint");
+  if (hint) hint.textContent = next ? next[2] : "Guide complete. Now try a challenge or play a match in Matchday.";
+}
+
+/* ----- Board builders for templates and challenges ----- */
+function buildBoard(opts) {
+  var s = {
+    title: opts.title, subtitle: opts.subtitle || "",
+    orientation: "landscape", showGuides: true,
+    teams: { home: makeTeam(opts.home, false), away: makeTeam(opts.away, true) },
+    ball: opts.ball || { x: 38, y: 32 },
+    drawings: opts.drawings || [], frames: [], speed: 1, loop: true
+  };
+  if (opts.highlight != null && s.teams.home.players[opts.highlight]) {
+    s.teams.home.players[opts.highlight].highlight = true;
+  }
+  if (opts.shift) {
+    s.frames.push(captureFrame(s, "Frame 1 - Starting shape"));
+    opts.shift.forEach(function (mv) {
+      var pl = s.teams.home.players[mv[0]];
+      if (pl) { pl.x = clamp(pl.x + mv[1], 2, 98); pl.y = clamp(pl.y + mv[2], 2, 62); }
+    });
+    if (opts.ball2) s.ball = opts.ball2;
+    s.frames.push(captureFrame(s, "Frame 2 - The move"));
+    applyFramePositions(s, s.frames[0]);
+  } else {
+    s.frames.push(captureFrame(s, "Frame 1 - Starting shape"));
+  }
+  return s;
+}
+function loadBoard(newState, message) {
+  stopAnimation(false);
+  pushHistory();
+  state = normaliseState(clone(newState));
+  selected = null;
+  activeFrameIndex = 0;
+  tool = "move";
+  syncControls(); render(); save();
+  if (message) setStatus(message);
+}
+var TEMPLATES = [
+  { id: "pressing-trap", name: "Pressing Trap", desc: "Force them wide, then jump together.",
+    build: function () { return buildBoard({ title: "The Pressing Trap", subtitle: "Show them wide, then win it together",
+      home: "4-3-3", away: "4-4-2", ball: { x: 68, y: 10 }, highlight: 8,
+      drawings: [ { id: uid(), type: "run", x1: 58, y1: 10, x2: 70, y2: 8 },
+                  { id: uid(), type: "zone", cx: 74, cy: 12, rx: 10, ry: 9 } ],
+      shift: [[8, 10, -2], [9, 6, -8], [6, 8, -6]], ball2: { x: 74, y: 10 } }); } },
+  { id: "false-9", name: "False 9", desc: "The striker drops deep and drags a defender out.",
+    build: function () { return buildBoard({ title: "The False 9", subtitle: "The striker who is not there",
+      home: "4-3-3", away: "4-4-2", ball: { x: 48, y: 32 }, highlight: 9,
+      drawings: [ { id: uid(), type: "run", x1: 62, y1: 32, x2: 50, y2: 32 },
+                  { id: uid(), type: "pass", x1: 43, y1: 19, x2: 52, y2: 30 } ],
+      shift: [[9, -12, 0], [8, 8, 6], [10, 8, -6]], ball2: { x: 52, y: 31 } }); } },
+  { id: "overlap", name: "Overlap Overload", desc: "Two vs one out wide. The full-back flies past.",
+    build: function () { return buildBoard({ title: "Overlap Overload", subtitle: "Two vs one on the wing",
+      home: "4-2-3-1", away: "4-4-2", ball: { x: 56, y: 12 }, highlight: 1,
+      drawings: [ { id: uid(), type: "run", x1: 30, y1: 8, x2: 66, y2: 6 },
+                  { id: uid(), type: "zone", cx: 62, cy: 12, rx: 12, ry: 10 } ],
+      shift: [[1, 30, -2], [8, 6, 8]], ball2: { x: 64, y: 9 } }); } },
+  { id: "counter", name: "Counter-Attack", desc: "Win it, then three passes and you are in.",
+    build: function () { return buildBoard({ title: "Counter-Attack", subtitle: "Win it and go, fast",
+      home: "4-4-2", away: "4-3-3", ball: { x: 34, y: 36 }, highlight: 10,
+      drawings: [ { id: uid(), type: "pass", x1: 36, y1: 36, x2: 52, y2: 30 },
+                  { id: uid(), type: "run", x1: 60, y1: 40, x2: 80, y2: 34 } ],
+      shift: [[8, 14, 4], [9, 16, -2], [10, 18, -4]], ball2: { x: 66, y: 33 } }); } },
+  { id: "bus", name: "Park the Bus", desc: "Five at the back. Nothing gets through.",
+    build: function () { return buildBoard({ title: "Park the Bus", subtitle: "Low block, no way through",
+      home: "5-3-2", away: "4-3-3", ball: { x: 58, y: 32 }, highlight: 3,
+      drawings: [ { id: uid(), type: "zone", cx: 24, cy: 32, rx: 16, ry: 22 } ],
+      shift: [[7, -4, 4], [8, -4, -4], [6, -3, 0]], ball2: { x: 52, y: 30 } }); } }
+];
+
+/* ----- Challenges ----- */
+function countDrawings(type) {
+  return state.drawings.filter(function (d) { return d.type === type; }).length;
+}
+function anyHighlight() {
+  return state.teams.home.players.some(function (p) { return p.highlight; }) ||
+         state.teams.away.players.some(function (p) { return p.highlight; });
+}
+function req(label, points, test) { return { label: label, points: points, test: test }; }
+var CHALLENGES = [
+  { id: "break-press", name: "Break the Press", difficulty: "Easy",
+    brief: "They are pressing high. Play out calmly: use a 4-3-3, show two passes, one run into space, and animate it.",
+    start: function () { return buildBoard({ title: "Break the Press", subtitle: "Your turn: play out from the back", home: "4-4-2", away: "4-3-3", ball: { x: 20, y: 32 } }); },
+    requirements: [
+      req("Your team in a 4-3-3", 20, function () { return state.teams.home.formation === "4-3-3"; }),
+      req("At least 2 pass arrows", 25, function () { return countDrawings("pass") >= 2; }),
+      req("At least 1 run arrow", 20, function () { return countDrawings("run") >= 1; }),
+      req("At least 2 animation frames", 20, function () { return state.frames.length >= 2; }),
+      req("Highlight the free player", 15, anyHighlight)
+    ] },
+  { id: "false-9-dilemma", name: "False 9 Dilemma", difficulty: "Medium",
+    brief: "Drag a centre-back out of position. Use a 4-3-3, drop your striker deep, and show the run in behind.",
+    start: function () { return buildBoard({ title: "False 9 Dilemma", subtitle: "Your turn: drag the defender out", home: "4-3-3", away: "4-4-2", ball: { x: 46, y: 32 } }); },
+    requirements: [
+      req("Your team in a 4-3-3", 15, function () { return state.teams.home.formation === "4-3-3"; }),
+      req("Striker (No.9) dropped into midfield (left of halfway)", 25, function () {
+        var st = state.teams.home.players.filter(function (p) { return p.number === "9"; })[0];
+        return !!st && st.x < 50;
+      }),
+      req("At least 1 run arrow in behind", 20, function () { return countDrawings("run") >= 1; }),
+      req("At least 1 pass arrow", 15, function () { return countDrawings("pass") >= 1; }),
+      req("At least 2 animation frames", 15, function () { return state.frames.length >= 2; }),
+      req("Give your board a custom title", 10, function () { return state.title.trim().length > 3 && state.title !== "False 9 Dilemma"; })
+    ] },
+  { id: "overlap-overload", name: "Overlap Overload", difficulty: "Easy",
+    brief: "Create a 2 vs 1 on the wing. Show the overlap run and highlight the wide zone.",
+    start: function () { return buildBoard({ title: "Overlap Overload", subtitle: "Your turn: two vs one out wide", home: "4-2-3-1", away: "4-4-2", ball: { x: 54, y: 14 } }); },
+    requirements: [
+      req("At least 1 run arrow (the overlap)", 25, function () { return countDrawings("run") >= 1; }),
+      req("Highlight zone out wide", 25, function () { return countDrawings("zone") >= 1; }),
+      req("At least 1 pass arrow", 20, function () { return countDrawings("pass") >= 1; }),
+      req("At least 2 animation frames", 20, function () { return state.frames.length >= 2; }),
+      req("Highlight a player", 10, anyHighlight)
+    ] },
+  { id: "counter-3", name: "Counter in 3 Passes", difficulty: "Medium",
+    brief: "Win it deep and score fast. Three passes, two runners, ball finishing in the final third.",
+    start: function () { return buildBoard({ title: "Counter in 3 Passes", subtitle: "Your turn: three passes and in", home: "4-4-2", away: "4-3-3", ball: { x: 30, y: 36 } }); },
+    requirements: [
+      req("At least 3 pass arrows", 30, function () { return countDrawings("pass") >= 3; }),
+      req("At least 2 run arrows", 25, function () { return countDrawings("run") >= 2; }),
+      req("Ball in the final third", 20, function () { return state.ball.x >= 67; }),
+      req("At least 2 animation frames", 15, function () { return state.frames.length >= 2; }),
+      req("Highlight a player", 10, anyHighlight)
+    ] },
+  { id: "park-bus", name: "Park the Bus", difficulty: "Easy",
+    brief: "Protect a 1-0 lead. Five at the back, a compact zone, and no gaps.",
+    start: function () { return buildBoard({ title: "Park the Bus", subtitle: "Your turn: protect the lead", home: "4-4-2", away: "4-3-3", ball: { x: 56, y: 32 } }); },
+    requirements: [
+      req("Your team in a 5-3-2", 30, function () { return state.teams.home.formation === "5-3-2"; }),
+      req("Highlight zone protecting your box", 25, function () { return countDrawings("zone") >= 1; }),
+      req("At least 8 of your players in your own half", 25, function () {
+        return state.teams.home.players.filter(function (p) { return p.x < 50; }).length >= 8;
+      }),
+      req("At least 2 animation frames", 20, function () { return state.frames.length >= 2; })
+    ] },
+  { id: "box-midfield", name: "Box Midfield", difficulty: "Hard",
+    brief: "Build a 3-2-5 in possession with a box midfield. Control the centre, fill five lanes.",
+    start: function () { return buildBoard({ title: "Box Midfield", subtitle: "Your turn: build the 3-2-5", home: "4-3-3", away: "4-4-2", ball: { x: 40, y: 32 } }); },
+    requirements: [
+      req("Your team in a 3-2-5", 30, function () { return state.teams.home.formation === "3-2-5"; }),
+      req("At least 2 pass arrows", 20, function () { return countDrawings("pass") >= 2; }),
+      req("At least 1 run arrow", 15, function () { return countDrawings("run") >= 1; }),
+      req("Highlight zone in midfield", 15, function () { return countDrawings("zone") >= 1; }),
+      req("At least 3 animation frames", 20, function () { return state.frames.length >= 3; })
+    ] }
+];
+function challengeById(id) {
+  return CHALLENGES.filter(function (c) { return c.id === id; })[0] || null;
+}
+function scoreChallenge(ch) {
+  var total = 0, max = 0;
+  var rows = ch.requirements.map(function (r) {
+    var met = false;
+    try { met = !!r.test(); } catch (e) { met = false; }
+    max += r.points;
+    if (met) total += r.points;
+    return { label: r.label, points: r.points, met: met };
+  });
+  return { score: max ? Math.round((total / max) * 100) : 0, rows: rows };
+}
+function badgeFor(score) {
+  if (score >= 85) return "Gold";
+  if (score >= 70) return "Silver";
+  if (score >= 50) return "Bronze";
+  return "No badge yet";
+}
+var currentChallenge = null;
+var challengeStartedAt = 0;
+function elapsedSec() {
+  return challengeStartedAt ? Math.floor((Date.now() - challengeStartedAt) / 1000) : 0;
+}
+function fmtTime(sec) {
+  var m = Math.floor(sec / 60), s = sec % 60;
+  return m + ":" + (s < 10 ? "0" : "") + s;
+}
+function renderChallengeList() {
+  var box = document.getElementById("challengeList");
+  if (!box) return;
+  box.innerHTML = "";
+  CHALLENGES.forEach(function (ch) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn challenge-btn" + (currentChallenge && currentChallenge.id === ch.id ? " active" : "");
+    btn.setAttribute("data-challenge", ch.id);
+    var best = managerState.best[ch.id];
+    btn.innerHTML = esc(ch.name) + " · " + esc(ch.difficulty) +
+      "<small>" + esc(ch.brief) + (best != null ? " Best score: " + best + " (" + badgeFor(best) + ")." : "") + "</small>";
+    btn.addEventListener("click", function () { startChallenge(ch.id); });
+    box.appendChild(btn);
+  });
+}
+function startChallenge(id) {
+  var ch = challengeById(id);
+  if (!ch) return;
+  currentChallenge = ch;
+  challengeStartedAt = Date.now();
+  loadBoard(ch.start(), "Challenge started: " + ch.name + ". Build the tactic, then submit your score.");
+  setView("challenges");
+  renderChallengeList();
+  updateChallengePanel();
+}
+function updateChallengePanel() {
+  var detail = document.getElementById("challengeDetail");
+  var banner = document.getElementById("challengeBanner");
+  if (!currentChallenge) {
+    if (detail) detail.hidden = true;
+    if (banner) banner.hidden = true;
+    return;
+  }
+  var result = scoreChallenge(currentChallenge);
+  if (detail) detail.hidden = false;
+  var title = document.getElementById("challengeTitle");
+  if (title) title.textContent = currentChallenge.name + " (" + currentChallenge.difficulty + ")";
+  var brief = document.getElementById("challengeBrief");
+  if (brief) brief.textContent = currentChallenge.brief;
+  var scoreEl = document.getElementById("challengeScore");
+  if (scoreEl) scoreEl.textContent = result.score;
+  var badgeEl = document.getElementById("challengeBadge");
+  if (badgeEl) badgeEl.textContent = badgeFor(result.score);
+  var list = document.getElementById("challengeChecklist");
+  if (list) {
+    list.innerHTML = result.rows.map(function (r) {
+      return '<li class="' + (r.met ? "met" : "") + '">' + (r.met ? "✓ " : "○ ") +
+        esc(r.label) + '<span class="pts">' + r.points + " pts</span></li>";
+    }).join("");
+  }
+  if (banner) {
+    banner.hidden = false;
+    banner.textContent = "Challenge: " + currentChallenge.name + " — live score " + result.score +
+      "/100 (" + badgeFor(result.score) + "). Tick off the checklist in Challenges, then submit.";
+  }
+}
+function renderLeaderboard() {
+  var box = document.getElementById("leaderboardBox");
+  if (!box) return;
+  var entries = managerState.leaderboard.slice().sort(function (a, b) { return b.score - a.score; }).slice(0, 20);
+  if (!entries.length) {
+    box.innerHTML = '<p class="note">No scores yet. Complete a challenge or import a rival score code.</p>';
+    return;
+  }
+  box.innerHTML = '<table class="board-table"><thead><tr><th>Player</th><th>Challenge</th><th>Score</th><th>Badge</th></tr></thead><tbody>' +
+    entries.map(function (e) {
+      return "<tr><td>" + esc(e.name) + (e.rival ? ' <span class="tag">Rival</span>' : "") + "</td><td>" +
+        esc(e.challenge) + "</td><td>" + e.score + "</td><td>" + esc(e.badge) + "</td></tr>";
+    }).join("") + "</tbody></table>" +
+    '<p class="note">Saved on this device only. Share score codes to compete with friends.</p>';
+}
+function resultText(name, ch, score) {
+  return "I scored " + score + "/100 (" + badgeFor(score) + ") on the Footballtea \"" + ch.name +
+    "\" tactics challenge. Think you can beat it? Play free: " + LIVE_URL + " #challenge=" + ch.id;
+}
+function submitScore() {
+  if (!currentChallenge) { setStatus("Pick a challenge first."); return; }
+  var nameInput = document.getElementById("inputDisplayName");
+  var name = (nameInput && nameInput.value.trim()) || managerState.displayName ||
+    (managerState.profile && managerState.profile.manager) || "Manager";
+  managerState.displayName = name;
+  var score = scoreChallenge(currentChallenge).score;
+  var entry = {
+    name: name, challengeId: currentChallenge.id, challenge: currentChallenge.name,
+    score: score, badge: badgeFor(score), timeSec: elapsedSec(),
+    date: new Date().toISOString().slice(0, 10), rival: false
+  };
+  managerState.leaderboard.push(entry);
+  var prevBest = managerState.best[currentChallenge.id];
+  var coins = 0;
+  if (prevBest == null || score > prevBest) {
+    managerState.best[currentChallenge.id] = score;
+    coins = Math.max(10, Math.round(score / 2));
+    managerState.coins += coins;
+  }
+  saveManager();
+  var code = "FT-SCORE-" + encodePayload(entry);
+  var codeOut = document.getElementById("scoreCodeOut");
+  if (codeOut) codeOut.value = code;
+  var textOut = document.getElementById("resultTextOut");
+  if (textOut) textOut.value = resultText(name, currentChallenge, score);
+  renderLeaderboard();
+  renderChallengeList();
+  markProgress("play");
+  setStatus("Score submitted: " + score + "/100 (" + entry.badge + ")" +
+    (coins ? ". New best, +" + coins + " coins." : ". Beat your best to earn more coins.") +
+    " Copy your score code and challenge a friend.");
+}
+
+/* ----- Manager club, squad, season ----- */
+function squadPlayers() {
+  return SQUAD_BASE.map(function (p, i) {
+    var up = managerState.upgrades[i] || 0;
+    return { index: i, name: p[0], role: p[1], rating: Math.min(95, p[2] + up),
+      pace: Math.min(99, p[3] + up), passing: Math.min(99, p[4] + up),
+      defending: Math.min(99, p[5] + up), upgrades: up };
+  });
+}
+function styleSynergy(style, formation) {
+  var s = STYLES[style];
+  return s && s.best.indexOf(formation) !== -1 ? 2 : 0;
+}
+function bestChallengeAvg() {
+  var vals = Object.keys(managerState.best).map(function (k) { return managerState.best[k]; });
+  if (!vals.length) return 0;
+  return vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+}
+function teamRating() {
+  if (!managerState.profile) return 0;
+  var squad = squadPlayers();
+  var avg = squad.reduce(function (a, p) { return a + p.rating; }, 0) / squad.length;
+  var tactic = managerState.tacticLevels[managerState.profile.style] || 0;
+  var boardBonus = Math.round((bestChallengeAvg() / 100) * 3);
+  return Math.round(avg + styleSynergy(managerState.profile.style, managerState.profile.formation) + tactic + boardBonus);
+}
+function blankStats() { return { P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Pts: 0 }; }
+function makeLeagueTeam(id, name, manager, kind, rating, style, formation, colour) {
+  var t = { id: id, name: name, manager: manager, kind: kind, rating: rating,
+    style: style, formation: formation, colour: colour || "#b6f09c" };
+  Object.assign(t, blankStats());
+  return t;
+}
+function ensureSeason() {
+  if (managerState.season && managerState.season.teams && managerState.season.teams.length) return;
+  var teams = CPU_CLUBS.map(function (c, i) {
+    return makeLeagueTeam("cpu-" + i, c[0], c[1], "cpu", c[2], c[3], c[4], BADGE_COLOURS[i % BADGE_COLOURS.length]);
+  });
+  if (managerState.profile) {
+    teams.unshift(makeLeagueTeam("you", managerState.profile.club, managerState.profile.manager,
+      "you", teamRating(), managerState.profile.style, managerState.profile.formation, managerState.profile.colour));
+  }
+  managerState.season = {
+    teams: teams,
+    queue: teams.filter(function (t) { return t.kind !== "you"; }).map(function (t) { return t.id; }),
+    form: [], finished: false, lastResult: ""
+  };
+  saveManager();
+}
+function syncUserTeam() {
+  if (!managerState.profile) return;
+  ensureSeason();
+  var you = managerState.season.teams.filter(function (t) { return t.kind === "you"; })[0];
+  if (!you) {
+    you = makeLeagueTeam("you", managerState.profile.club, managerState.profile.manager, "you",
+      teamRating(), managerState.profile.style, managerState.profile.formation, managerState.profile.colour);
+    managerState.season.teams.unshift(you);
+  }
+  you.name = managerState.profile.club;
+  you.manager = managerState.profile.manager;
+  you.rating = teamRating();
+  you.style = managerState.profile.style;
+  you.formation = managerState.profile.formation;
+  you.colour = managerState.profile.colour;
+}
+function sortedLeague() {
+  ensureSeason();
+  return managerState.season.teams.slice().sort(function (a, b) {
+    return b.Pts - a.Pts || (b.GF - b.GA) - (a.GF - a.GA) || b.GF - a.GF || a.name.localeCompare(b.name);
+  });
+}
+function formationEdge(a, b) {
+  var beats = { "4-3-3>4-4-2": 0.22, "4-4-2>3-5-2": 0.18, "3-5-2>4-3-3": 0.18,
+    "4-2-3-1>4-4-2": 0.2, "5-3-2>4-3-3": 0.12, "3-2-5>4-4-2": 0.25, "4-3-3>5-3-2": -0.1 };
+  return beats[a + ">" + b] || 0;
+}
+function styleEdge(a, b) {
+  var beats = { "High Press>Possession": 0.25, "Counter-Attack>High Press": 0.3,
+    "Possession>Park the Bus": 0.22, "Park the Bus>Counter-Attack": 0.12,
+    "High Press>Park the Bus": 0.1, "Possession>Counter-Attack": 0.08 };
+  return beats[a + ">" + b] || 0;
+}
+function poisson(lambda) {
+  var L = Math.exp(-lambda), k = 0, p = 1;
+  do { k++; p *= Math.random(); } while (p > L && k < 8);
+  return k - 1;
+}
+function simulateMatch(home, away, userIsHome) {
+  var ratingDiff = (home.rating - away.rating) * 0.09;
+  var boardBonus = userIsHome ? (bestChallengeAvg() / 100) * 0.35 : 0;
+  var homeXg = 1.35 + ratingDiff + formationEdge(home.formation, away.formation) +
+    styleEdge(home.style, away.style) + boardBonus + 0.18;
+  var awayXg = 1.15 - ratingDiff + formationEdge(away.formation, home.formation) +
+    styleEdge(away.style, home.style);
+  if (home.style === "Park the Bus") { homeXg -= 0.35; awayXg -= 0.3; }
+  if (away.style === "Park the Bus") { awayXg -= 0.35; homeXg -= 0.3; }
+  homeXg = clamp(homeXg, 0.25, 3.4);
+  awayXg = clamp(awayXg, 0.25, 3.2);
+  return { homeGoals: poisson(homeXg), awayGoals: poisson(awayXg), homeXg: homeXg, awayXg: awayXg };
+}
+function scorersFor(team, goals) {
+  var names;
+  if (team.kind === "you") {
+    names = squadPlayers().slice(6).map(function (p) { return p.name; });
+  } else if (team.squadNames && team.squadNames.length) {
+    names = team.squadNames.slice(6);
+  } else {
+    names = ["No. 9", "No. 10", "No. 11", "No. 7", "No. 8"];
+  }
+  var out = [];
+  for (var i = 0; i < goals; i++) {
+    out.push(names[Math.floor(Math.random() * names.length)] + " " + (5 + Math.floor(Math.random() * 85)) + "'");
+  }
+  return out;
+}
+function applyResult(home, away, hg, ag) {
+  home.P++; away.P++;
+  home.GF += hg; home.GA += ag; away.GF += ag; away.GA += hg;
+  if (hg > ag) { home.W++; away.L++; home.Pts += 3; }
+  else if (hg < ag) { away.W++; home.L++; away.Pts += 3; }
+  else { home.D++; away.D++; home.Pts++; away.Pts++; }
+}
+function nextOpponent() {
+  ensureSeason();
+  var id = managerState.season.queue[0];
+  return managerState.season.teams.filter(function (t) { return t.id === id; })[0] || null;
+}
+function playMatch(opponentId) {
+  if (!managerState.profile) {
+    setStatus("Create your club first, then play your first match.");
+    setView("club");
+    return;
+  }
+  syncUserTeam();
+  var season = managerState.season;
+  var you = season.teams.filter(function (t) { return t.kind === "you"; })[0];
+  var opp = opponentId
+    ? season.teams.filter(function (t) { return t.id === opponentId; })[0]
+    : nextOpponent();
+  if (!opp) {
+    setStatus("Season finished. Reset the season to play again.");
+    renderMatchday(); renderLeague();
+    return;
+  }
+  var isLeague = season.queue.indexOf(opp.id) !== -1;
+  var sim = simulateMatch(you, opp, true);
+  var hg = sim.homeGoals, ag = sim.awayGoals;
+  var outcome = hg > ag ? "W" : (hg < ag ? "L" : "D");
+  var coins = outcome === "W" ? 60 : (outcome === "D" ? 25 : 10);
+  managerState.coins += coins;
+  if (isLeague) {
+    applyResult(you, opp, hg, ag);
+    season.queue = season.queue.filter(function (id) { return id !== opp.id; });
+    season.form.push(outcome);
+    if (season.form.length > 5) season.form.shift();
+    /* Other clubs play each other so the table keeps moving. */
+    var others = season.teams.filter(function (t) { return t.id !== you.id && t.id !== opp.id; });
+    for (var i = 0; i + 1 < others.length; i += 2) {
+      var s2 = simulateMatch(others[i], others[i + 1], false);
+      applyResult(others[i], others[i + 1], s2.homeGoals, s2.awayGoals);
+    }
+    if (!season.queue.length) season.finished = true;
+  }
+  var resultHtml = '<div class="match-score">' + esc(you.name) + " " + hg + " - " + ag + " " + esc(opp.name) + "</div>" +
+    "<div>" + (outcome === "W" ? "Win" : outcome === "D" ? "Draw" : "Loss") + " · +" + coins + " coins" +
+    (isLeague ? " · League match" : " · Friendly head-to-head") + "</div>" +
+    "<div>Scorers: " + esc(scorersFor(you, hg).join(", ") || "none") + " | " +
+    esc(scorersFor(opp, ag).join(", ") || "none") + "</div>" +
+    "<div>Team rating " + you.rating + " vs " + opp.rating + " · " + esc(you.style) + " vs " + esc(opp.style) +
+    " · " + esc(you.formation) + " vs " + esc(opp.formation) + "</div>";
+  if (season.finished) {
+    var table = sortedLeague();
+    var pos = table.map(function (t) { return t.id; }).indexOf("you") + 1;
+    resultHtml += "<div><strong>Season over.</strong> Champions: " + esc(table[0].name) +
+      ". You finished " + pos + (pos === 1 ? "st — champions, promotion party." :
+      pos === 2 ? "nd — promoted." : pos === 3 ? "rd — so close." : "th. Upgrade the squad and go again.") + "</div>";
+  }
+  season.lastResult = resultHtml;
+  saveManager();
+  renderClub(); renderMatchday(); renderLeague(); renderRivals();
+  setView("matchday");
+  setStatus("Full time: " + you.name + " " + hg + " - " + ag + " " + opp.name + ". +" + coins + " coins.");
+}
+function resetSeason() {
+  var friends = managerState.season
+    ? managerState.season.teams.filter(function (t) { return t.kind === "friend"; })
+    : [];
+  managerState.season = null;
+  ensureSeason();
+  friends.forEach(function (f) {
+    var fresh = makeLeagueTeam(f.id, f.name, f.manager, "friend", f.rating, f.style, f.formation, f.colour);
+    fresh.squadNames = f.squadNames; fresh.squadRatings = f.squadRatings;
+    managerState.season.teams.push(fresh);
+    managerState.season.queue.push(fresh.id);
+  });
+  syncUserTeam();
+  saveManager();
+  renderMatchday(); renderLeague(); renderRivals();
+  setStatus("New season started. First fixture is ready in Matchday.");
+}
+
+/* ----- Manager rendering ----- */
+var selectedColour = BADGE_COLOURS[0];
+function renderWizard() {
+  var manager = document.getElementById("inputManagerName");
+  var club = document.getElementById("inputClubName");
+  var namesDone = !!(manager && manager.value.trim() && club && club.value.trim());
+  var steps = document.querySelectorAll("#wizardSteps li");
+  var current = !namesDone ? 1 : (!managerState.wizardTouched.style ? 2 :
+    (!managerState.wizardTouched.formation ? 3 : 4));
+  steps.forEach(function (li) {
+    var n = Number(li.getAttribute("data-step"));
+    li.classList.toggle("done", n < current || (n === 1 && namesDone));
+    li.classList.toggle("current", n === current);
+  });
+  var hint = document.getElementById("clubSetupHint");
+  if (hint && !managerState.profile) {
+    hint.textContent = current === 1 ? "Step 1 of 4: give your manager and club a name." :
+      current === 2 ? "Step 2 of 4: pick how your team plays." :
+      current === 3 ? "Step 3 of 4: pick your formation." :
+      "Step 4 of 4: tap Create my club, then play your first match.";
+  }
+}
+function renderClub() {
+  saveManager();
+  var setup = document.getElementById("clubSetupCard");
+  var card = document.getElementById("clubCard");
+  var squadCard = document.getElementById("squadCard");
+  if (!setup) return;
+  var has = !!managerState.profile;
+  setup.hidden = has;
+  card.hidden = !has;
+  squadCard.hidden = !has;
+  if (!has) { renderWizard(); return; }
+  syncUserTeam();
+  var p = managerState.profile;
+  var initials = p.club.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
+  var summary = document.getElementById("clubSummary");
+  if (summary) {
+    summary.innerHTML =
+      '<div class="club-head"><div class="club-badge" style="background:' + esc(p.colour) + '">' + esc(initials) + "</div>" +
+      "<div><h3>" + esc(p.club) + "</h3><p>Manager: " + esc(p.manager) + " · " + esc(p.style) + " · " + esc(p.formation) + "</p></div></div>" +
+      '<div class="stat-grid"><div class="stat-box"><b>' + teamRating() + '</b><span>Team rating</span></div>' +
+      '<div class="stat-box"><b>' + managerState.coins + '</b><span>Coins</span></div>' +
+      '<div class="stat-box"><b>' + Math.round(bestChallengeAvg()) + '</b><span>Best tactics avg</span></div></div>' +
+      '<p class="note">Team rating = squad average + style/formation fit + tactic level + challenge bonus. Win challenges and matches to earn coins.</p>';
+  }
+  var styleChange = document.getElementById("selStyleChange");
+  if (styleChange) {
+    styleChange.innerHTML = Object.keys(STYLES).map(function (s) {
+      var locked = managerState.unlockedStyles.indexOf(s) === -1;
+      return '<option value="' + esc(s) + '"' + (s === p.style ? " selected" : "") + ">" +
+        esc(s) + (locked ? " (locked, 80 coins)" : "") + "</option>";
+    }).join("");
+  }
+  var styleHint = document.getElementById("styleHint");
+  if (styleHint) styleHint.textContent = STYLES[p.style].desc + " Best with " + STYLES[p.style].best.join(" or ") + ".";
+  var upgrades = document.getElementById("tacticUpgrades");
+  if (upgrades) {
+    upgrades.innerHTML = "<p class=\"field-label\">Tactics</p>" + Object.keys(STYLES).map(function (s) {
+      var level = managerState.tacticLevels[s] || 0;
+      var locked = managerState.unlockedStyles.indexOf(s) === -1;
+      var cost = locked ? 80 : 60 + level * 40;
+      return '<div class="row"><button type="button" class="btn" data-tactic="' + esc(s) + '">' +
+        (locked ? "Unlock " : "Upgrade ") + esc(s) + " (level " + level + ") · " + cost + " coins</button></div>";
+    }).join("");
+    upgrades.querySelectorAll("[data-tactic]").forEach(function (btn) {
+      btn.addEventListener("click", function () { buyTactic(btn.getAttribute("data-tactic")); });
+    });
+  }
+  var squadBox = document.getElementById("squadList");
+  if (squadBox) {
+    squadBox.innerHTML = squadPlayers().map(function (pl) {
+      var cost = 50 + pl.upgrades * 25;
+      return '<div class="player-card"><span class="rating">' + pl.rating + '</span>' +
+        '<span class="role">' + esc(pl.role) + "</span><strong>" + esc(pl.name) + "</strong>" +
+        "<small>Pace " + pl.pace + " · Passing " + pl.passing + " · Defending " + pl.defending + "</small>" +
+        '<button type="button" class="btn" data-upgrade="' + pl.index + '">Upgrade +1 · ' + cost + " coins</button></div>";
+    }).join("");
+    squadBox.querySelectorAll("[data-upgrade]").forEach(function (btn) {
+      btn.addEventListener("click", function () { upgradePlayer(Number(btn.getAttribute("data-upgrade"))); });
+    });
+  }
+}
+function buyTactic(style) {
+  var locked = managerState.unlockedStyles.indexOf(style) === -1;
+  var level = managerState.tacticLevels[style] || 0;
+  var cost = locked ? 80 : 60 + level * 40;
+  if (managerState.coins < cost) { setStatus("Not enough coins. Win a match or beat a challenge best score."); return; }
+  managerState.coins -= cost;
+  if (locked) managerState.unlockedStyles.push(style);
+  managerState.tacticLevels[style] = level + 1;
+  saveManager(); renderClub();
+  setStatus(style + (locked ? " unlocked" : " upgraded") + " to level " + (level + 1) + ". Team rating " + teamRating() + ".");
+}
+function upgradePlayer(index) {
+  var cost = 50 + (managerState.upgrades[index] || 0) * 25;
+  if (managerState.coins < cost) { setStatus("Not enough coins. Win a match or beat a challenge best score."); return; }
+  managerState.coins -= cost;
+  managerState.upgrades[index] = (managerState.upgrades[index] || 0) + 1;
+  saveManager(); renderClub();
+  setStatus(SQUAD_BASE[index][0] + " upgraded. Team rating " + teamRating() + ".");
+}
+function createClub() {
+  var manager = document.getElementById("inputManagerName").value.trim();
+  var club = document.getElementById("inputClubName").value.trim();
+  if (!manager || !club) {
+    setStatus("Give your manager and club a name first.");
+    renderWizard();
+    return;
+  }
+  var style = document.getElementById("selStyle").value;
+  var formation = document.getElementById("selClubFormation").value;
+  managerState.profile = { manager: manager, club: club, colour: selectedColour, style: style, formation: formation };
+  if (managerState.unlockedStyles.indexOf(style) === -1) managerState.unlockedStyles.push(style);
+  managerState.displayName = manager;
+  var nameInput = document.getElementById("inputDisplayName");
+  if (nameInput && !nameInput.value) nameInput.value = manager;
+  ensureSeason();
+  syncUserTeam();
+  saveManager();
+  renderClub(); renderMatchday(); renderLeague();
+  setStatus(club + " created. Team rating " + teamRating() + ". Step 4: go to Matchday and play your first match.");
+}
+function renderMatchday() {
+  var box = document.getElementById("fixtureBox");
+  var seasonBox = document.getElementById("seasonBox");
+  if (!box) return;
+  if (!managerState.profile) {
+    box.innerHTML = '<p class="note">Create your club in My Club first. It takes under a minute.</p>';
+    if (seasonBox) seasonBox.innerHTML = "";
+    return;
+  }
+  syncUserTeam();
+  var opp = nextOpponent();
+  var season = managerState.season;
+  var total = season.teams.length - 1;
+  var played = total - season.queue.length;
+  box.innerHTML = opp
+    ? "<p><strong>Next fixture:</strong> " + esc(managerState.profile.club) + " vs " + esc(opp.name) +
+      ' <span class="tag">' + (opp.kind === "cpu" ? "CPU manager" : "Friend") + "</span></p>" +
+      "<p class=\"note\">" + esc(opp.manager) + " · Rating " + opp.rating + " · " + esc(opp.style) + " · " + esc(opp.formation) + "</p>"
+    : "<p><strong>Season finished.</strong> Check the League Table, then reset the season to play again.</p>";
+  var result = document.getElementById("matchResult");
+  if (result && season.lastResult) result.innerHTML = season.lastResult;
+  if (seasonBox) {
+    seasonBox.innerHTML = "<p>Season progress: " + played + " of " + total + " league matches played.</p>" +
+      "<p>Form: <span class=\"form-dots\">" + esc(season.form.join(" ") || "—") + "</span></p>" +
+      "<p class=\"note\">Coins: " + managerState.coins + " · Team rating: " + teamRating() + "</p>";
+  }
+}
+function renderLeague() {
+  var box = document.getElementById("leagueBox");
+  if (!box) return;
+  if (!managerState.profile) {
+    box.innerHTML = '<p class="note">Create your club to join the league.</p>';
+    return;
+  }
+  syncUserTeam();
+  var rows = sortedLeague().map(function (t, i) {
+    return '<tr class="' + (t.kind === "you" ? "you" : "") + '"><td>' + (i + 1) + "</td><td>" + esc(t.name) +
+      ' <span class="tag">' + (t.kind === "you" ? "You" : t.kind === "friend" ? "Friend" : "CPU") + "</span></td><td>" +
+      t.P + "</td><td>" + t.W + "</td><td>" + t.D + "</td><td>" + t.L + "</td><td>" + t.GF + "</td><td>" +
+      t.GA + "</td><td><strong>" + t.Pts + "</strong></td></tr>";
+  }).join("");
+  box.innerHTML = '<table class="league"><thead><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>Pts</th></tr></thead><tbody>' +
+    rows + "</tbody></table>";
+}
+function renderRivals() {
+  var box = document.getElementById("rivalBox");
+  if (!box) return;
+  ensureSeason();
+  var rivals = managerState.season.teams.filter(function (t) { return t.kind === "friend"; });
+  if (!rivals.length) {
+    box.innerHTML = '<p class="note">No rival clubs imported yet. Ask a friend for their team code.</p>';
+    return;
+  }
+  box.innerHTML = "<p class=\"field-label\">Rival clubs in your league</p>" + rivals.map(function (t) {
+    return '<div class="row"><button type="button" class="btn" data-rival="' + esc(t.id) + '">Play ' +
+      esc(t.name) + " (rating " + t.rating + ") head-to-head</button></div>";
+  }).join("");
+  box.querySelectorAll("[data-rival]").forEach(function (btn) {
+    btn.addEventListener("click", function () { playMatch(btn.getAttribute("data-rival")); });
+  });
+}
+
+/* ----- Community codes ----- */
+function teamPayload() {
+  if (!managerState.profile) return null;
+  var squad = squadPlayers();
+  return {
+    v: 1, club: managerState.profile.club, manager: managerState.profile.manager,
+    colour: managerState.profile.colour, style: managerState.profile.style,
+    formation: managerState.profile.formation, rating: teamRating(),
+    squadRatings: squad.map(function (p) { return p.rating; }),
+    squadNames: squad.map(function (p) { return p.name; })
+  };
+}
+function importTeamPayload(payload) {
+  if (!payload || typeof payload.club !== "string" || typeof payload.manager !== "string" ||
+      !STYLES[payload.style] || !FORMATIONS[payload.formation] ||
+      !Array.isArray(payload.squadRatings) || payload.squadRatings.length !== 11) {
+    throw new Error("invalid team");
+  }
+  ensureSeason();
+  var id = "friend-" + payload.club.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24);
+  var existing = managerState.season.teams.filter(function (t) { return t.id === id; })[0];
+  var rating = clamp(Math.round(Number(payload.rating) || 72), 50, 99);
+  if (existing) {
+    existing.name = payload.club.slice(0, 28);
+    existing.manager = payload.manager.slice(0, 24);
+    existing.rating = rating;
+    existing.style = payload.style;
+    existing.formation = payload.formation;
+    existing.squadNames = payload.squadNames;
+    existing.squadRatings = payload.squadRatings;
+  } else {
+    var team = makeLeagueTeam(id, payload.club.slice(0, 28), payload.manager.slice(0, 24),
+      "friend", rating, payload.style, payload.formation,
+      BADGE_COLOURS.indexOf(payload.colour) !== -1 ? payload.colour : "#6ec6ff");
+    team.squadNames = Array.isArray(payload.squadNames) ? payload.squadNames.slice(0, 11) : null;
+    team.squadRatings = payload.squadRatings;
+    managerState.season.teams.push(team);
+    if (managerState.profile) managerState.season.queue.push(id);
+  }
+  saveManager();
+  renderRivals(); renderLeague(); renderMatchday();
+  return id;
+}
+function importScoreCode(code) {
+  var raw = String(code || "").trim();
+  if (raw.indexOf("FT-SCORE-") === 0) raw = raw.slice(9);
+  var entry = decodePayload(raw);
+  if (!entry || typeof entry.name !== "string" || !challengeById(entry.challengeId) ||
+      !isFinite(entry.score)) throw new Error("invalid score");
+  entry.score = clamp(Math.round(entry.score), 0, 100);
+  entry.challenge = challengeById(entry.challengeId).name;
+  entry.badge = badgeFor(entry.score);
+  entry.rival = true;
+  managerState.leaderboard.push(entry);
+  saveManager();
+  renderLeaderboard();
+  var mine = managerState.best[entry.challengeId];
+  var box = document.getElementById("headToHeadBox");
+  if (box) {
+    box.innerHTML = "<div class=\"match-score\">Head-to-head: " + esc(entry.challenge) + "</div>" +
+      "<div>" + esc(entry.name) + ": " + entry.score + "/100 (" + entry.badge + ")</div>" +
+      "<div>You: " + (mine == null ? "no score yet — play this challenge to answer." :
+        mine + "/100 (" + badgeFor(mine) + ")") + "</div>" +
+      (mine == null ? "" : "<div><strong>" + (mine > entry.score ? "You are winning." :
+        mine < entry.score ? esc(entry.name) + " is winning. Beat it." : "Dead level.") + "</strong></div>");
+  }
+  return entry;
+}
+
+/* ----- Extras init and wiring ----- */
+var extrasReady = false;
+function updateExtras() {
+  if (!extrasReady) return;
+  updateGuide();
+  updateChallengePanel();
+}
+function parseHash() {
+  var hash = window.location.hash || "";
+  if (!hash || hash.length < 3) return false;
+  try {
+    if (hash.indexOf("#board=") === 0) {
+      var board = decodePayload(hash.slice(7));
+      if (!isValidState(board)) throw new Error("invalid board");
+      loadBoard(board, "Shared board loaded: " + (board.title || "Untitled tactic") + ". Make it yours.");
+      setView("tactics");
+      markProgress("play");
+      return true;
+    }
+    if (hash.indexOf("#challenge=") === 0) {
+      var id = decodeURIComponent(hash.slice(11));
+      if (!challengeById(id)) throw new Error("invalid challenge");
+      startChallenge(id);
+      setStatus("Friend challenge loaded: " + challengeById(id).name + ". Beat their score.");
+      return true;
+    }
+    if (hash.indexOf("#team=") === 0) {
+      var payload = decodePayload(hash.slice(6));
+      importTeamPayload(payload);
+      setView("community");
+      setStatus("Rival club imported: " + payload.club + ". They are in your league. Play them head-to-head.");
+      return true;
+    }
+  } catch (e) {
+    setStatus("That share link could not be read. Your current board is safe.");
+    setView("tactics");
+    return true;
+  }
+  return false;
+}
+function initExtras() {
+  document.querySelectorAll(".nav-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () { setView(tab.getAttribute("data-view")); });
+  });
+  var btnBeginner = document.getElementById("btnBeginner");
+  var btnPro = document.getElementById("btnPro");
+  if (btnBeginner) btnBeginner.addEventListener("click", function () { setMode("beginner"); setStatus("Beginner mode: only the essentials. Follow the guide steps."); });
+  if (btnPro) btnPro.addEventListener("click", function () { setMode("pro"); setStatus("Pro mode: every control is showing."); });
+
+  var styleSel = document.getElementById("selStyle");
+  if (styleSel) {
+    styleSel.innerHTML = Object.keys(STYLES).map(function (s) {
+      return '<option value="' + esc(s) + '">' + esc(s) + " — " + esc(STYLES[s].desc) + "</option>";
+    }).join("");
+    styleSel.addEventListener("change", function () { managerState.wizardTouched.style = true; saveManager(); renderWizard(); });
+  }
+  var clubFormation = document.getElementById("selClubFormation");
+  if (clubFormation) {
+    clubFormation.innerHTML = Object.keys(FORMATIONS).map(function (f) {
+      return '<option value="' + f + '">' + f + "</option>";
+    }).join("");
+    clubFormation.addEventListener("change", function () { managerState.wizardTouched.formation = true; saveManager(); renderWizard(); });
+  }
+  ["inputManagerName", "inputClubName"].forEach(function (id) {
+    var input = document.getElementById(id);
+    if (input) input.addEventListener("input", renderWizard);
+  });
+  var colours = document.getElementById("badgeColours");
+  if (colours) {
+    colours.innerHTML = BADGE_COLOURS.map(function (c) {
+      return '<button type="button" class="colour-dot' + (c === selectedColour ? " active" : "") +
+        '" data-colour="' + c + '" style="background:' + c + '" aria-label="Badge colour ' + c + '"></button>';
+    }).join("");
+    colours.querySelectorAll("[data-colour]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        selectedColour = btn.getAttribute("data-colour");
+        colours.querySelectorAll(".colour-dot").forEach(function (d) {
+          d.classList.toggle("active", d.getAttribute("data-colour") === selectedColour);
+        });
+      });
+    });
+  }
+  var btnCreate = document.getElementById("btnCreateClub");
+  if (btnCreate) btnCreate.addEventListener("click", createClub);
+  var goMatch = document.getElementById("btnGoMatchday");
+  if (goMatch) goMatch.addEventListener("click", function () { setView("matchday"); });
+  var goTactics = document.getElementById("btnGoTactics");
+  if (goTactics) goTactics.addEventListener("click", function () { setView("tactics"); });
+  var styleChange = document.getElementById("selStyleChange");
+  if (styleChange) styleChange.addEventListener("change", function () {
+    var style = styleChange.value;
+    if (managerState.unlockedStyles.indexOf(style) === -1) {
+      setStatus(style + " is locked. Unlock it below for 80 coins.");
+      renderClub();
+      return;
+    }
+    managerState.profile.style = style;
+    saveManager(); renderClub(); renderMatchday();
+    setStatus("Playing style changed to " + style + ". Team rating " + teamRating() + ".");
+  });
+  var btnPlayMatch = document.getElementById("btnPlayMatch");
+  if (btnPlayMatch) btnPlayMatch.addEventListener("click", function () { playMatch(); });
+  var btnResetSeason = document.getElementById("btnResetSeason");
+  if (btnResetSeason) btnResetSeason.addEventListener("click", resetSeason);
+  var btnLeagueMatchday = document.getElementById("btnLeagueMatchday");
+  if (btnLeagueMatchday) btnLeagueMatchday.addEventListener("click", function () { setView("matchday"); });
+
+  var templateList = document.getElementById("templateList");
+  if (templateList) {
+    templateList.innerHTML = "";
+    TEMPLATES.forEach(function (t) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn template-btn";
+      btn.setAttribute("data-template", t.id);
+      btn.innerHTML = esc(t.name) + "<small>" + esc(t.desc) + "</small>";
+      btn.addEventListener("click", function () {
+        loadBoard(t.build(), "Template loaded: " + t.name + ". Drag players to make it yours.");
+        markProgress("formation");
+        markProgress("draw");
+        setView("tactics");
+      });
+      templateList.appendChild(btn);
+    });
+  }
+
+  var inviteSel = document.getElementById("selInviteChallenge");
+  if (inviteSel) {
+    inviteSel.innerHTML = CHALLENGES.map(function (c) {
+      return '<option value="' + c.id + '">' + esc(c.name) + " (" + esc(c.difficulty) + ")</option>";
+    }).join("");
+  }
+  function shareBoard(textareaId) {
+    copyText(shareBoardLink(), document.getElementById(textareaId),
+      "Share link copied. Anyone opening it sees this exact board.");
+  }
+  var btnShare = document.getElementById("btnShareBoard");
+  if (btnShare) btnShare.addEventListener("click", function () { shareBoard("shareLinkOut"); });
+  var btnShare2 = document.getElementById("btnShareBoard2");
+  if (btnShare2) btnShare2.addEventListener("click", function () { shareBoard("shareLinkOut2"); });
+
+  var btnSubmit = document.getElementById("btnSubmitScore");
+  if (btnSubmit) btnSubmit.addEventListener("click", submitScore);
+  var btnEdit = document.getElementById("btnGoEditBoard");
+  if (btnEdit) btnEdit.addEventListener("click", function () { setView("tactics"); });
+  var btnCopyCode = document.getElementById("btnCopyScoreCode");
+  if (btnCopyCode) btnCopyCode.addEventListener("click", function () {
+    var out = document.getElementById("scoreCodeOut");
+    if (!out.value) { setStatus("Submit your score first, then copy the score code."); return; }
+    copyText(out.value, out, "Score code copied. Send it to a rival.");
+  });
+  var btnCopyText = document.getElementById("btnCopyResultText");
+  if (btnCopyText) btnCopyText.addEventListener("click", function () {
+    var out = document.getElementById("resultTextOut");
+    if (!out.value) { setStatus("Submit your score first, then copy the result text."); return; }
+    copyText(out.value, out, "Result text copied. Paste it in the YouTube comments.");
+  });
+  var btnInvite = document.getElementById("btnCopyInvite");
+  if (btnInvite) btnInvite.addEventListener("click", function () {
+    var id = inviteSel ? inviteSel.value : CHALLENGES[0].id;
+    copyText(baseUrl() + "#challenge=" + id, document.getElementById("inviteLinkOut"),
+      "Invite link copied. Your friend opens straight into the challenge.");
+  });
+  var btnImportScore = document.getElementById("btnImportScore");
+  if (btnImportScore) btnImportScore.addEventListener("click", function () {
+    try {
+      var entry = importScoreCode(document.getElementById("scoreCodeIn").value);
+      setStatus("Rival score imported: " + entry.name + " scored " + entry.score + " on " + entry.challenge + ".");
+    } catch (e) {
+      setStatus("That score code could not be read. Check you pasted the whole code.");
+    }
+  });
+  var btnTeamCode = document.getElementById("btnCopyTeamCode");
+  if (btnTeamCode) btnTeamCode.addEventListener("click", function () {
+    var payload = teamPayload();
+    if (!payload) { setStatus("Create your club first, then copy your team code."); setView("club"); return; }
+    copyText("FT-TEAM-" + encodePayload(payload), document.getElementById("teamCodeOut"),
+      "Team code copied. A friend can import your club and play you.");
+  });
+  var btnTeamLink = document.getElementById("btnCopyTeamLink");
+  if (btnTeamLink) btnTeamLink.addEventListener("click", function () {
+    var payload = teamPayload();
+    if (!payload) { setStatus("Create your club first, then copy your team invite link."); setView("club"); return; }
+    copyText(baseUrl() + "#team=" + encodePayload(payload), document.getElementById("teamCodeOut"),
+      "Team invite link copied. Opening it imports your club as a rival.");
+  });
+  var btnImportTeam = document.getElementById("btnImportTeam");
+  if (btnImportTeam) btnImportTeam.addEventListener("click", function () {
+    try {
+      var raw = document.getElementById("teamCodeIn").value.trim();
+      if (raw.indexOf("FT-TEAM-") === 0) raw = raw.slice(8);
+      var payload = decodePayload(raw);
+      importTeamPayload(payload);
+      setStatus("Rival club imported: " + payload.club + " (rating " + payload.rating + "). They are in your league table.");
+    } catch (e) {
+      setStatus("That team code could not be read. Check you pasted the whole code.");
+    }
+  });
+
+  var displayName = document.getElementById("inputDisplayName");
+  if (displayName) {
+    displayName.value = managerState.displayName ||
+      (managerState.profile ? managerState.profile.manager : "");
+    displayName.addEventListener("input", function () {
+      managerState.displayName = displayName.value.trim();
+      saveManager();
+    });
+  }
+
+  setMode(managerState.mode || "beginner");
+  renderChallengeList();
+  renderLeaderboard();
+  renderClub();
+  renderMatchday();
+  renderLeague();
+  renderRivals();
+  updateGuide();
+  extrasReady = true;
+  updateChallengePanel();
+  window.setInterval(function () {
+    var timer = document.getElementById("challengeTimer");
+    if (timer && currentChallenge) timer.textContent = fmtTime(elapsedSec());
+  }, 1000);
+  if (!parseHash()) {
+    setView(managerState.profile ? "tactics" : "club");
+    if (!managerState.profile) {
+      setStatus("Welcome, manager. Create your club to start your season.");
+    }
+  }
+  saveManager();
+}
+
 /* ---------- Init ---------- */
 
 Object.keys(FORMATIONS).forEach(function (name) {
@@ -1038,6 +2156,7 @@ render();
 save();
 updatePlayButtons();
 setStatus("Demo ready: press Play to watch the 4-3-3 become a 3-2-5.");
+initExtras();
 
 /* ---------- Installable app (PWA) ---------- */
 
