@@ -1,3 +1,4 @@
+(function () {
 "use strict";
 
 /* Footballtea Tactics Board
@@ -173,7 +174,7 @@ try {
 
 var tool = "move";
 var selected = null; /* {team, id} */
-var history = [];
+var undoHistory = []; /* not "history": window.history is read-only in browsers and strict mode would throw */
 var drag = null; /* {kind:'player'|'ball'|'draw', ...} */
 var previewDrawing = null;
 var activeFrameIndex = 0;
@@ -191,8 +192,8 @@ function save() {
 }
 
 function pushHistory() {
-  history.push(JSON.stringify(state));
-  if (history.length > 60) history.shift();
+  undoHistory.push(JSON.stringify(state));
+  if (undoHistory.length > 60) undoHistory.shift();
 }
 
 /* ---------- Geometry ---------- */
@@ -692,7 +693,7 @@ svg.addEventListener("pointerdown", function (evt) {
       var before = state.drawings.length;
       pushHistory();
       state.drawings = state.drawings.filter(function (d) { return d.id !== id; });
-      if (state.drawings.length === before) history.pop();
+      if (state.drawings.length === before) undoHistory.pop();
       render(); save();
       setStatus(state.drawings.length < before ? "Drawing erased." : "Tap directly on an arrow or zone to erase it.");
     } else {
@@ -772,12 +773,12 @@ function endDrag() {
       state.drawings.push(d);
       setStatus(d.type === "zone" ? "Highlight zone added." : (d.type === "pass" ? "Pass arrow added." : "Run arrow added."));
     } else {
-      history.pop();
+      undoHistory.pop();
       setStatus("Drag a little further on the pitch to draw.");
     }
     previewDrawing = null;
   }
-  if ((drag.kind === "player" || drag.kind === "ball") && !drag.moved) history.pop();
+  if ((drag.kind === "player" || drag.kind === "ball") && !drag.moved) undoHistory.pop();
   drag = null;
   render(); save();
 }
@@ -844,9 +845,9 @@ document.querySelectorAll(".tool").forEach(function (btn) {
 });
 
 els.btnUndo.addEventListener("click", function () {
-  if (history.length === 0) { setStatus("Nothing to undo yet."); return; }
+  if (undoHistory.length === 0) { setStatus("Nothing to undo yet."); return; }
   stopAnimation(false);
-  var prev = history.pop();
+  var prev = undoHistory.pop();
   try {
     var parsed = JSON.parse(prev);
     if (isValidState(parsed)) state = normaliseState(parsed);
@@ -1037,3 +1038,4 @@ render();
 save();
 updatePlayButtons();
 setStatus("Demo ready: press Play to watch the 4-3-3 become a 3-2-5.");
+})();
