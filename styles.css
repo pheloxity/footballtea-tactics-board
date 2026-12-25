@@ -339,3 +339,53 @@ table.league tr.you td { color: var(--lime); font-weight: 800; }
   .stat-grid { grid-template-columns: repeat(3, 1fr); }
   table.league { font-size: 0.82rem; }
 }
+
+/* ---------- Manager depth: dashboard, live, training, market, records ---------- */
+.subhead { margin: 18px 0 10px; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 1px; color: var(--lime); }
+.progress-track { height: 12px; background: var(--navy); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 6px 0 12px; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, var(--lime-strong), var(--lime)); border-radius: 999px; transition: width 0.3s ease; }
+.objective { padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
+.objective.claimed { border-color: var(--lime-strong); color: var(--lime); }
+.objective small { display: block; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+.objective .progress-track { margin-bottom: 2px; }
+.reward-line { color: #ffd166; font-weight: 800; line-height: 1.5; }
+.training-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.training-btn { text-align: left; min-height: 64px; }
+.training-btn small { display: block; color: var(--muted); font-weight: 400; margin-top: 3px; line-height: 1.4; }
+.training-btn.active small { color: #23401c; }
+.live-box { border: 1px solid var(--lime-strong); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; background: var(--navy); }
+.live-score-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.live-minute { font-size: 1.6rem; font-weight: 900; color: #ffd166; }
+.live-score-row strong { font-size: 1.25rem; color: var(--lime); }
+.momentum-track { height: 14px; background: linear-gradient(90deg, var(--lime-strong) 0 50%, var(--coral) 50% 100%); border-radius: 999px; position: relative; overflow: hidden; opacity: 0.9; }
+#momentumBar { position: absolute; top: 0; bottom: 0; left: 0; width: 50%; background: rgba(255,255,255,0.28); border-right: 4px solid #fff; transition: width 0.25s ease; }
+.momentum-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.82rem; margin: 4px 0 12px; }
+.decision-box { border: 1px solid #ffd166; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+.decision-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.decision-grid .btn { text-align: left; min-height: 62px; }
+.decision-grid .btn small { display: block; color: var(--muted); font-weight: 400; margin-top: 3px; line-height: 1.4; }
+.commentary { max-height: 260px; overflow-y: auto; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.commentary p { margin: 0 0 8px; line-height: 1.45; color: var(--text); }
+.commentary p:first-child { color: var(--lime); font-weight: 700; }
+.market-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.market-card { background: var(--navy); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.market-card strong { display: block; }
+.market-card .role { color: var(--lime); font-weight: 800; }
+.market-card .rating { float: right; font-size: 1.5rem; font-weight: 900; color: #ffd166; }
+.market-card small { color: var(--muted); display: block; margin: 5px 0; line-height: 1.5; }
+.market-card .btn { width: 100%; margin-top: 6px; }
+.market-confirm:empty { display: none; }
+.market-confirm { border: 1px solid #ffd166; border-radius: 12px; padding: 12px; margin-bottom: 12px; line-height: 1.55; }
+.result-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; line-height: 1.5; }
+.result-row small { display: block; color: var(--muted); margin-top: 3px; }
+.achievements-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.trophy { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--navy); }
+.trophy.unlocked { border-color: #ffd166; }
+.trophy.unlocked strong { color: #ffd166; }
+.trophy.locked { opacity: 0.62; }
+.trophy small { display: block; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+.player-card .btn + .btn { margin-top: 8px; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 640px) {
+  .training-grid, .decision-grid, .market-list, .achievements-grid { grid-template-columns: 1fr; }
+}

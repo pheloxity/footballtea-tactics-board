@@ -13,12 +13,16 @@ Live demo: https://pheloxity.github.io/footballtea-tactics-board/
 
 ## Start here (beginners)
 
-1. **My Club** — name your manager and club, pick a badge colour, a playing
-   style (High Press, Possession, Counter-Attack or Park the Bus) and a
-   formation. The setup steps show exactly what to tap next.
-2. **Matchday** — play your next league match. Results use your team rating,
-   formation matchup, playing style matchup and your best challenge score,
-   plus a little luck.
+1. **My Club** — your manager home: level and XP, coins, league position,
+   form, next fixture, one clear next best action, and season objectives with
+   automatic coin/XP rewards. Name your manager and club, pick a badge
+   colour, a playing style (High Press, Possession, Counter-Attack or Park
+   the Bus) and a formation. The setup steps show exactly what to tap next.
+2. **Matchday** — choose training, then play live minute by minute with
+   commentary, momentum and tactical decisions at half-time and around 65'
+   (Push Forward, Sit Back, Fresh Legs, Keep Shape), or take the instant
+   result. Results use your team rating, formation matchup, playing style
+   matchup, training, decisions and your best challenge score, plus luck.
 3. **Tactics** — the board. Follow the 5-step beginner guide, or tap a
    one-tap tactic (Pressing Trap, False 9, Overlap Overload, Counter-Attack,
    Park the Bus) and make it yours. Beginner mode hides advanced controls;
@@ -29,13 +33,27 @@ Live demo: https://pheloxity.github.io/footballtea-tactics-board/
 6. **League Table** — played, won, drawn, lost, goals and points for every
    club, including imported friends.
 
-## Your squad and coins
+## Your squad, training and coins
 
-- 11 fictional players with role, rating, pace, passing and defending.
+- 11 fictional players with role, rating, pace, passing and defending, plus
+  simple morale (Happy/OK/Low) and fatigue (Fresh/OK/Tired) labels.
 - Team rating = squad average + style/formation fit + tactic level +
-  challenge bonus.
-- Earn coins from match results and new challenge best scores. Spend coins to
-  upgrade players (+1 rating) or unlock/upgrade playing styles.
+  challenge bonus + morale + fatigue + training. The breakdown is shown in
+  My Club, so there are no hidden numbers.
+- Before each match pick one training focus: Finishing, Pressing, Defending
+  or Recovery. Matches raise fatigue and move morale; Recovery freshens a
+  tired squad.
+- Earn coins and manager XP from matches, objectives, trophies and new
+  challenge best scores. Spend coins to upgrade players (+1 rating),
+  unlock/upgrade playing styles, or sign transfers.
+- **Transfer market:** six fictional targets with role, rating, stats and
+  price. A signing replaces the weakest player in that role and their
+  trade-in value lowers the price, so the squad always stays at 11. You
+  cannot sell a player on their own. The market refreshes free after every
+  match, or for 10 coins any time.
+- **Records:** results history with scorers, your top scorers, and a
+  trophies cabinet (first win, three wins in a row, gold challenge,
+  champion/promoted, first signing, manager levels).
 - No real money, no purchases, no gambling.
 
 ## Compete with other users

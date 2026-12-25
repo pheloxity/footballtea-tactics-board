@@ -1048,6 +1048,20 @@ var SQUAD_BASE = [
   ["D. Silva-Rey", "LW", 77, 88, 79, 48], ["E. Novak", "ST", 78, 80, 70, 45],
   ["N. Fraser", "RW", 76, 87, 77, 50]
 ];
+var TRAINING = {
+  "Finishing": { desc: "+ attack: better chances to score next match.", short: "Score more" },
+  "Pressing": { desc: "+ press: more chances, opponent rushed. Extra fatigue.", short: "Win it high" },
+  "Defending": { desc: "+ defence: opponent creates less next match.", short: "Harder to beat" },
+  "Recovery": { desc: "Rest: fatigue drops a lot. Best when players are Tired.", short: "Fresh legs" }
+};
+var MARKET_POOL = [
+  ["P. Alvarez", "GK"], ["D. Osei", "GK"], ["F. Lindqvist", "LB"], ["C. Barlow", "LB"],
+  ["H. Novak", "LCB"], ["I. Petrov", "RCB"], ["G. Santos", "RCB"], ["B. Whitaker", "RB"],
+  ["Y. Tanaka", "RB"], ["O. Farrell", "DM"], ["V. Costa", "DM"], ["A. Diallo", "LCM"],
+  ["E. Bergstrom", "RCM"], ["J. Mwangi", "LCM"], ["S. Ricci", "RCM"], ["L. Moreau", "LW"],
+  ["K. Ade", "LW"], ["R. Vasquez", "ST"], ["T. Eriksen-Lund", "ST"], ["M. Onyema", "ST"],
+  ["N. Petrovic", "RW"], ["W. Clarke", "RW"], ["Z. Haddad", "LW"], ["C. Iwu", "RW"]
+];
 var CPU_CLUBS = [
   ["Northgate United", "CPU Manager Rex", 76, "High Press", "4-3-3"],
   ["Harbour City", "CPU Manager Mina", 74, "Possession", "4-2-3-1"],
@@ -1062,7 +1076,10 @@ function defaultManager() {
   return {
     profile: null, coins: 100, upgrades: {}, tacticLevels: {}, unlockedStyles: [],
     season: null, leaderboard: [], best: {}, progress: {}, mode: "beginner",
-    displayName: "", wizardTouched: {}
+    displayName: "", wizardTouched: {},
+    xp: 0, seasonNumber: 1, objectivesClaimed: {}, achievements: {},
+    trainingFocus: null, squadOverrides: {}, playerCondition: {},
+    market: [], marketRefreshes: 0, resultsHistory: [], lastReward: ""
   };
 }
 var managerState = defaultManager();
@@ -1077,7 +1094,43 @@ try {
     }
   }
 } catch (e) { /* fresh manager state */ }
+normalizeManagerState();
 
+function normalizeManagerState() {
+  var d = defaultManager();
+  Object.keys(d).forEach(function (k) {
+    if (managerState[k] === undefined || managerState[k] === null && d[k] !== null && k !== "profile" && k !== "season" && k !== "trainingFocus") {
+      managerState[k] = d[k];
+    }
+  });
+  if (!isFinite(managerState.coins)) managerState.coins = 100;
+  if (!isFinite(managerState.xp) || managerState.xp < 0) managerState.xp = 0;
+  if (!isFinite(managerState.seasonNumber) || managerState.seasonNumber < 1) managerState.seasonNumber = 1;
+  ["upgrades", "tacticLevels", "best", "progress", "wizardTouched", "objectivesClaimed",
+   "achievements", "squadOverrides", "playerCondition"].forEach(function (k) {
+    if (!managerState[k] || typeof managerState[k] !== "object" || Array.isArray(managerState[k])) managerState[k] = {};
+  });
+  ["unlockedStyles", "leaderboard", "market", "resultsHistory"].forEach(function (k) {
+    if (!Array.isArray(managerState[k])) managerState[k] = [];
+  });
+  if (!TRAINING[managerState.trainingFocus]) managerState.trainingFocus = null;
+  for (var i = 0; i < 11; i++) {
+    var c = managerState.playerCondition[i];
+    if (!c || typeof c !== "object") c = { morale: 60, fatigue: 15 };
+    c.morale = clamp(isFinite(c.morale) ? c.morale : 60, 0, 100);
+    c.fatigue = clamp(isFinite(c.fatigue) ? c.fatigue : 15, 0, 100);
+    managerState.playerCondition[i] = c;
+    var o = managerState.squadOverrides[i];
+    if (o && (!o.name || !o.role || !isFinite(o.rating))) delete managerState.squadOverrides[i];
+  }
+  managerState.market = managerState.market.filter(function (m) {
+    return m && m.id && m.name && m.role && isFinite(m.rating) && isFinite(m.price);
+  });
+  if (!managerState.market.length) managerState.market = generateMarket();
+  managerState.resultsHistory = managerState.resultsHistory.filter(function (r) {
+    return r && r.opponent && isFinite(r.homeGoals) && isFinite(r.awayGoals);
+  }).slice(-50);
+}
 function saveManager() {
   try { window.localStorage.setItem(MANAGER_KEY, JSON.stringify(managerState)); } catch (e) {}
   var coinEl = document.getElementById("coinBalance");
@@ -1445,22 +1498,45 @@ function submitScore() {
   if (codeOut) codeOut.value = code;
   var textOut = document.getElementById("resultTextOut");
   if (textOut) textOut.value = resultText(name, currentChallenge, score);
+  var rewards = checkProgression();
   renderLeaderboard();
   renderChallengeList();
+  renderDashboard();
+  renderRecords();
   markProgress("play");
   setStatus("Score submitted: " + score + "/100 (" + entry.badge + ")" +
     (coins ? ". New best, +" + coins + " coins." : ". Beat your best to earn more coins.") +
-    " Copy your score code and challenge a friend.");
+    " Copy your score code and challenge a friend." +
+    (rewards.length ? " " + rewards.join(" · ") : ""));
 }
 
 /* ----- Manager club, squad, season ----- */
+function conditionFor(index) {
+  var c = managerState.playerCondition[index] || { morale: 60, fatigue: 15 };
+  return { morale: clamp(c.morale, 0, 100), fatigue: clamp(c.fatigue, 0, 100) };
+}
+function fatigueLabel(f) { return f >= 65 ? "Tired" : f >= 40 ? "OK" : "Fresh"; }
+function moraleLabel(m) { return m >= 70 ? "Happy" : m >= 45 ? "OK" : "Low"; }
 function squadPlayers() {
   return SQUAD_BASE.map(function (p, i) {
+    var o = managerState.squadOverrides[i];
+    var base = o ? [o.name, o.role, o.rating, o.pace, o.passing, o.defending] : p;
     var up = managerState.upgrades[i] || 0;
-    return { index: i, name: p[0], role: p[1], rating: Math.min(95, p[2] + up),
-      pace: Math.min(99, p[3] + up), passing: Math.min(99, p[4] + up),
-      defending: Math.min(99, p[5] + up), upgrades: up };
+    var cond = conditionFor(i);
+    return { index: i, name: base[0], role: base[1], rating: Math.min(95, base[2] + up),
+      pace: Math.min(99, base[3] + up), passing: Math.min(99, base[4] + up),
+      defending: Math.min(99, base[5] + up), upgrades: up, bought: !!o,
+      morale: cond.morale, fatigue: cond.fatigue,
+      moraleLabel: moraleLabel(cond.morale), fatigueLabel: fatigueLabel(cond.fatigue) };
   });
+}
+function squadConditionAverages() {
+  var squad = squadPlayers();
+  var morale = squad.reduce(function (a, p) { return a + p.morale; }, 0) / squad.length;
+  var fatigue = squad.reduce(function (a, p) { return a + p.fatigue; }, 0) / squad.length;
+  var effectiveFatigue = managerState.trainingFocus === "Recovery"
+    ? Math.max(0, fatigue - 25) : fatigue;
+  return { morale: morale, fatigue: fatigue, effectiveFatigue: effectiveFatigue };
 }
 function styleSynergy(style, formation) {
   var s = STYLES[style];
@@ -1471,14 +1547,25 @@ function bestChallengeAvg() {
   if (!vals.length) return 0;
   return vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
 }
-function teamRating() {
-  if (!managerState.profile) return 0;
+function teamRatingBreakdown() {
+  if (!managerState.profile) return { total: 0, squad: 0, fit: 0, tactic: 0, board: 0, morale: 0, fatigue: 0, training: 0 };
   var squad = squadPlayers();
   var avg = squad.reduce(function (a, p) { return a + p.rating; }, 0) / squad.length;
-  var tactic = managerState.tacticLevels[managerState.profile.style] || 0;
-  var boardBonus = Math.round((bestChallengeAvg() / 100) * 3);
-  return Math.round(avg + styleSynergy(managerState.profile.style, managerState.profile.formation) + tactic + boardBonus);
+  var cond = squadConditionAverages();
+  var parts = {
+    squad: avg,
+    fit: styleSynergy(managerState.profile.style, managerState.profile.formation),
+    tactic: managerState.tacticLevels[managerState.profile.style] || 0,
+    board: Math.round((bestChallengeAvg() / 100) * 3),
+    morale: Math.round(clamp((cond.morale - 60) / 20, -2, 2)),
+    fatigue: -Math.round(clamp(cond.effectiveFatigue / 25, 0, 3)),
+    training: managerState.trainingFocus && managerState.trainingFocus !== "Recovery" ? 1 : 0
+  };
+  parts.total = Math.round(parts.squad + parts.fit + parts.tactic + parts.board +
+    parts.morale + parts.fatigue + parts.training);
+  return parts;
 }
+function teamRating() { return teamRatingBreakdown().total; }
 function blankStats() { return { P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Pts: 0 }; }
 function makeLeagueTeam(id, name, manager, kind, rating, style, formation, colour) {
   var t = { id: id, name: name, manager: manager, kind: kind, rating: rating,
@@ -1540,18 +1627,47 @@ function poisson(lambda) {
   do { k++; p *= Math.random(); } while (p > L && k < 8);
   return k - 1;
 }
-function simulateMatch(home, away, userIsHome) {
+function trainingModifiers() {
+  var t = managerState.trainingFocus;
+  if (t === "Finishing") return { homeXg: 0.22, awayXg: 0, fatigue: 3 };
+  if (t === "Pressing") return { homeXg: 0.14, awayXg: -0.12, fatigue: 7 };
+  if (t === "Defending") return { homeXg: -0.05, awayXg: -0.22, fatigue: 3 };
+  if (t === "Recovery") return { homeXg: 0.05, awayXg: 0, fatigue: -22 };
+  return { homeXg: 0, awayXg: 0, fatigue: 0 };
+}
+function expectedGoals(home, away, userIsHome, extra) {
+  extra = extra || {};
   var ratingDiff = (home.rating - away.rating) * 0.09;
   var boardBonus = userIsHome ? (bestChallengeAvg() / 100) * 0.35 : 0;
+  var train = userIsHome ? trainingModifiers() : { homeXg: 0, awayXg: 0 };
   var homeXg = 1.35 + ratingDiff + formationEdge(home.formation, away.formation) +
-    styleEdge(home.style, away.style) + boardBonus + 0.18;
+    styleEdge(home.style, away.style) + boardBonus + 0.18 + train.homeXg + (extra.homeXg || 0);
   var awayXg = 1.15 - ratingDiff + formationEdge(away.formation, home.formation) +
-    styleEdge(away.style, home.style);
+    styleEdge(away.style, home.style) + train.awayXg + (extra.awayXg || 0);
   if (home.style === "Park the Bus") { homeXg -= 0.35; awayXg -= 0.3; }
   if (away.style === "Park the Bus") { awayXg -= 0.35; homeXg -= 0.3; }
-  homeXg = clamp(homeXg, 0.25, 3.4);
-  awayXg = clamp(awayXg, 0.25, 3.2);
-  return { homeGoals: poisson(homeXg), awayGoals: poisson(awayXg), homeXg: homeXg, awayXg: awayXg };
+  return { homeXg: clamp(homeXg, 0.2, 3.6), awayXg: clamp(awayXg, 0.2, 3.4) };
+}
+function simulateMatch(home, away, userIsHome) {
+  var xg = expectedGoals(home, away, userIsHome);
+  return { homeGoals: poisson(xg.homeXg), awayGoals: poisson(xg.awayXg), homeXg: xg.homeXg, awayXg: xg.awayXg };
+}
+function scorerPool(team) {
+  if (team.kind === "you") return squadPlayers().slice(5).map(function (p) { return p.name; });
+  if (team.squadNames && team.squadNames.length) return team.squadNames.slice(5);
+  return ["No. 9", "No. 10", "No. 11", "No. 7", "No. 8"];
+}
+function pickScorers(team, goals, minutes) {
+  var names = scorerPool(team);
+  var out = [];
+  for (var i = 0; i < goals; i++) {
+    out.push({ name: names[Math.floor(Math.random() * names.length)],
+      minute: minutes && minutes[i] != null ? minutes[i] : 5 + Math.floor(Math.random() * 85) });
+  }
+  return out.sort(function (a, b) { return a.minute - b.minute; });
+}
+function scorerText(list) {
+  return list.map(function (g) { return g.name + " " + g.minute + "'"; }).join(", ");
 }
 function scorersFor(team, goals) {
   var names;
@@ -1580,7 +1696,306 @@ function nextOpponent() {
   var id = managerState.season.queue[0];
   return managerState.season.teams.filter(function (t) { return t.id === id; })[0] || null;
 }
+/* ----- XP, objectives, achievements ----- */
+function managerLevel() { return Math.floor(managerState.xp / 100) + 1; }
+function xpInLevel() { return managerState.xp % 100; }
+function seasonResults() {
+  return managerState.resultsHistory.filter(function (r) {
+    return r.seasonNumber === managerState.seasonNumber && r.isLeague;
+  });
+}
+function leaguePosition() {
+  if (!managerState.profile) return null;
+  var table = sortedLeague();
+  for (var i = 0; i < table.length; i++) if (table[i].kind === "you") return i + 1;
+  return null;
+}
+var OBJECTIVES = [
+  { id: "win-3", name: "Win 3 league matches", target: 3, coins: 80, xp: 40, seasonal: true,
+    progress: function () { return seasonResults().filter(function (r) { return r.outcome === "W"; }).length; } },
+  { id: "score-10", name: "Score 10 league goals", target: 10, coins: 80, xp: 40, seasonal: true,
+    progress: function () { return seasonResults().reduce(function (a, r) { return a + r.homeGoals; }, 0); } },
+  { id: "clean-2", name: "Keep 2 clean sheets", target: 2, coins: 60, xp: 30, seasonal: true,
+    progress: function () { return seasonResults().filter(function (r) { return r.awayGoals === 0; }).length; } },
+  { id: "challenge-70", name: "Reach a 70 challenge score", target: 70, coins: 60, xp: 30, seasonal: false,
+    progress: function () {
+      var vals = Object.keys(managerState.best).map(function (k) { return managerState.best[k]; });
+      return vals.length ? Math.max.apply(null, vals) : 0;
+    } },
+  { id: "top-3", name: "Finish the season in the top 3", target: 1, coins: 150, xp: 80, seasonal: true,
+    progress: function () {
+      if (!managerState.season || !managerState.season.finished) return 0;
+      var pos = leaguePosition();
+      return pos && pos <= 3 ? 1 : 0;
+    },
+    detail: function () {
+      var pos = leaguePosition();
+      if (!pos) return "Create a club to start.";
+      return managerState.season && managerState.season.finished
+        ? "Finished " + pos + "."
+        : "Currently " + pos + ". Reward pays at full time of the final match.";
+    } }
+];
+function objectiveKey(obj) {
+  return obj.seasonal ? managerState.seasonNumber + ":" + obj.id : obj.id;
+}
+var ACHIEVEMENTS = [
+  { id: "first-win", name: "First Win", desc: "Win your first match.", test: function () {
+      return managerState.resultsHistory.some(function (r) { return r.outcome === "W"; }); } },
+  { id: "three-row", name: "On Fire", desc: "Win 3 matches in a row.", test: function () {
+      var streak = 0, best = 0;
+      managerState.resultsHistory.forEach(function (r) {
+        streak = r.outcome === "W" ? streak + 1 : 0;
+        if (streak > best) best = streak;
+      });
+      return best >= 3; } },
+  { id: "gold-challenge", name: "Gold Tactician", desc: "Score 85+ in a challenge.", test: function () {
+      return Object.keys(managerState.best).some(function (k) { return managerState.best[k] >= 85; }); } },
+  { id: "bought-player", name: "First Signing", desc: "Buy a player in the transfer market.", test: function () {
+      return Object.keys(managerState.squadOverrides).length > 0; } },
+  { id: "level-3", name: "Rising Manager", desc: "Reach manager level 3.", test: function () { return managerLevel() >= 3; } },
+  { id: "level-5", name: "Top Manager", desc: "Reach manager level 5.", test: function () { return managerLevel() >= 5; } },
+  { id: "promoted", name: "Promoted", desc: "Finish a season in the top 2.", test: function () {
+      return !!(managerState.season && managerState.season.finished && leaguePosition() <= 2); } },
+  { id: "champion", name: "Champions", desc: "Win the league.", test: function () {
+      return !!(managerState.season && managerState.season.finished && leaguePosition() === 1); } }
+];
+function checkProgression() {
+  var messages = [];
+  for (var round = 0; round < 4; round++) {
+    var changed = false;
+    if (managerState.profile) {
+      OBJECTIVES.forEach(function (obj) {
+        var key = objectiveKey(obj);
+        if (managerState.objectivesClaimed[key]) return;
+        var value = 0;
+        try { value = obj.progress(); } catch (e) { value = 0; }
+        if (value >= obj.target) {
+          managerState.objectivesClaimed[key] = true;
+          managerState.coins += obj.coins;
+          managerState.xp += obj.xp;
+          messages.push("Objective complete: " + obj.name + " (+" + obj.coins + " coins, +" + obj.xp + " XP)");
+          changed = true;
+        }
+      });
+    }
+    ACHIEVEMENTS.forEach(function (ach) {
+      if (managerState.achievements[ach.id]) return;
+      var done = false;
+      try { done = !!ach.test(); } catch (e) { done = false; }
+      if (done) {
+        managerState.achievements[ach.id] = new Date().toISOString().slice(0, 10);
+        managerState.xp += 15;
+        messages.push("Trophy unlocked: " + ach.name + " (+15 XP)");
+        changed = true;
+      }
+    });
+    if (!changed) break;
+  }
+  if (messages.length) managerState.lastReward = messages.join(" · ");
+  saveManager();
+  return messages;
+}
+
+/* ----- Transfer market ----- */
+function roleGroup(role) {
+  if (role === "GK") return "GK";
+  if (["LB", "LCB", "RCB", "RB"].indexOf(role) !== -1) return "DEF";
+  if (["DM", "LCM", "RCM"].indexOf(role) !== -1) return "MID";
+  return "FWD";
+}
+function generateMarket() {
+  var taken = {};
+  SQUAD_BASE.forEach(function (p) { taken[p[0]] = true; });
+  Object.keys(managerState.squadOverrides || {}).forEach(function (k) {
+    taken[managerState.squadOverrides[k].name] = true;
+  });
+  var pool = MARKET_POOL.filter(function (p) { return !taken[p[0]]; }).slice();
+  for (var i = pool.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+  }
+  var wanted = ["GK", "LB", "RCB", "DM", "LCM", "ST", "RW", "LW", "RB", "RCM"];
+  var picked = [];
+  wanted.forEach(function (role) {
+    if (picked.length >= 6) return;
+    var found = pool.filter(function (p) {
+      return p[1] === role && !picked.some(function (x) { return x[0] === p[0]; });
+    })[0];
+    if (found) picked.push(found);
+  });
+  pool.forEach(function (p) {
+    if (picked.length < 6 && !picked.some(function (x) { return x[0] === p[0]; })) picked.push(p);
+  });
+  return picked.slice(0, 6).map(function (p, idx) {
+    var rating = 73 + Math.floor(Math.random() * 10); /* 73-82 */
+    if (p[1] === "ST" || p[1] === "LW" || p[1] === "RW") rating += 1;
+    rating = Math.min(84, rating);
+    var pace = clamp(rating + Math.floor(Math.random() * 17) - 6, 40, 95);
+    var passing = clamp(rating + Math.floor(Math.random() * 15) - 7, 40, 95);
+    var defending = p[1] === "GK" || roleGroup(p[1]) === "DEF"
+      ? clamp(rating + Math.floor(Math.random() * 11) - 3, 40, 95)
+      : clamp(rating - 18 + Math.floor(Math.random() * 15), 30, 80);
+    var price = Math.max(70, 60 + (rating - 72) * 30 + Math.floor(Math.random() * 21) - 10);
+    return { id: "m" + Date.now() + "-" + idx + "-" + Math.floor(Math.random() * 100000),
+      name: p[0], role: p[1], rating: rating, pace: pace, passing: passing,
+      defending: defending, price: price };
+  });
+}
+function replacementFor(listing) {
+  var squad = squadPlayers();
+  var sameRole = squad.filter(function (p) { return p.role === listing.role; });
+  var candidates = sameRole.length ? sameRole
+    : squad.filter(function (p) { return roleGroup(p.role) === roleGroup(listing.role); });
+  return candidates.slice().sort(function (a, b) { return a.rating - b.rating; })[0] || squad[0];
+}
+function tradeInValue(player) { return 35 + Math.max(0, player.rating - 70) * 5; }
+function marketNetPrice(listing) {
+  return Math.max(25, listing.price - tradeInValue(replacementFor(listing)));
+}
+var pendingMarketId = null;
+function buyMarketPlayer(id) {
+  if (liveMatch && !liveMatch.recorded) {
+    setStatus("Transfers are locked during a live match. Finish the match first.");
+    return false;
+  }
+  var listing = managerState.market.filter(function (m) { return m.id === id; })[0];
+  if (!listing) { setStatus("That player is no longer on the market."); return false; }
+  var replaced = replacementFor(listing);
+  var net = marketNetPrice(listing);
+  if (managerState.coins < net) {
+    setStatus("Not enough coins for " + listing.name + ". You need " + net +
+      " coins after trade-in and have " + managerState.coins + ". Win matches or challenges first.");
+    return false;
+  }
+  managerState.coins -= net;
+  managerState.squadOverrides[replaced.index] = {
+    name: listing.name, role: listing.role, rating: listing.rating,
+    pace: listing.pace, passing: listing.passing, defending: listing.defending
+  };
+  managerState.upgrades[replaced.index] = 0;
+  managerState.playerCondition[replaced.index] = { morale: 70, fatigue: 10 };
+  managerState.market = managerState.market.filter(function (m) { return m.id !== id; });
+  pendingMarketId = null;
+  managerState.xp += 10;
+  var rewards = checkProgression();
+  saveManager();
+  renderClub(); renderMatchday();
+  setStatus("Signed " + listing.name + " (" + listing.rating + ") for " + net + " coins after trade-in. " +
+    replaced.name + " leaves, squad stays at 11. Team rating " + teamRating() + "." +
+    (rewards.length ? " " + rewards.join(" · ") : ""));
+  return true;
+}
+function refreshMarket() {
+  if (managerState.coins < 10) {
+    setStatus("Not enough coins to refresh the market. It refreshes free after your next match.");
+    return;
+  }
+  managerState.coins -= 10;
+  managerState.marketRefreshes++;
+  managerState.market = generateMarket();
+  pendingMarketId = null;
+  saveManager(); renderClub();
+  setStatus("Transfer market refreshed for 10 coins. New fictional players are listed.");
+}
+
+/* ----- Training and condition ----- */
+function chooseTraining(focus) {
+  if (!TRAINING[focus]) return;
+  if (liveMatch && !liveMatch.recorded) {
+    setStatus("Training is locked during a live match. Finish the match first.");
+    return;
+  }
+  managerState.trainingFocus = focus;
+  saveManager();
+  renderMatchday(); renderDashboard();
+  setStatus("Training set: " + focus + ". " + TRAINING[focus].desc + " It applies to your next match.");
+}
+function updateConditionAfterMatch(outcome, homeScorers, extraFatigue) {
+  var train = trainingModifiers();
+  var base = 18 + train.fatigue + (extraFatigue || 0) +
+    (managerState.profile && managerState.profile.style === "High Press" ? 4 : 0);
+  var scorerNames = {};
+  homeScorers.forEach(function (g) { scorerNames[g.name] = true; });
+  squadPlayers().forEach(function (p) {
+    var c = conditionFor(p.index);
+    var moraleChange = outcome === "W" ? 8 : outcome === "D" ? 2 : -6;
+    if (scorerNames[p.name]) moraleChange += 3;
+    managerState.playerCondition[p.index] = {
+      morale: clamp(c.morale + moraleChange, 0, 100),
+      fatigue: clamp(c.fatigue + base, 0, 100)
+    };
+  });
+}
+
+/* ----- Recording a finished match (instant or live, exactly once) ----- */
+function recordMatchResult(opp, hg, ag, homeScorers, awayScorers, isLeague, extraFatigue, sourceLabel) {
+  syncUserTeam();
+  var season = managerState.season;
+  var you = season.teams.filter(function (t) { return t.kind === "you"; })[0];
+  var outcome = hg > ag ? "W" : (hg < ag ? "L" : "D");
+  var coins = outcome === "W" ? 60 : (outcome === "D" ? 25 : 10);
+  var xp = outcome === "W" ? 40 : (outcome === "D" ? 25 : 15);
+  managerState.coins += coins;
+  managerState.xp += xp;
+  if (isLeague) {
+    applyResult(you, opp, hg, ag);
+    season.queue = season.queue.filter(function (id) { return id !== opp.id; });
+    season.form.push(outcome);
+    if (season.form.length > 5) season.form.shift();
+    var others = season.teams.filter(function (t) { return t.id !== you.id && t.id !== opp.id; });
+    for (var i = 0; i + 1 < others.length; i += 2) {
+      var s2 = simulateMatch(others[i], others[i + 1], false);
+      applyResult(others[i], others[i + 1], s2.homeGoals, s2.awayGoals);
+    }
+    if (!season.queue.length) season.finished = true;
+  }
+  updateConditionAfterMatch(outcome, homeScorers, extraFatigue);
+  managerState.resultsHistory.push({
+    date: new Date().toISOString().slice(0, 10),
+    seasonNumber: managerState.seasonNumber,
+    opponent: opp.name, opponentKind: opp.kind, isLeague: !!isLeague,
+    homeGoals: hg, awayGoals: ag, outcome: outcome,
+    scorers: homeScorers, oppScorers: awayScorers, source: sourceLabel || "Instant"
+  });
+  managerState.resultsHistory = managerState.resultsHistory.slice(-50);
+  var usedTraining = managerState.trainingFocus;
+  managerState.trainingFocus = null;
+  managerState.market = generateMarket(); /* free refresh after every match */
+  pendingMarketId = null;
+  var rewards = checkProgression();
+  var resultHtml = '<div class="match-score">' + esc(you.name) + " " + hg + " - " + ag + " " + esc(opp.name) + "</div>" +
+    "<div>" + (outcome === "W" ? "Win" : outcome === "D" ? "Draw" : "Loss") +
+    " · +" + coins + " coins · +" + xp + " XP" +
+    (isLeague ? " · League match" : " · Friendly head-to-head") +
+    (usedTraining ? " · Training: " + esc(usedTraining) : "") + "</div>" +
+    "<div>Scorers: " + esc(scorerText(homeScorers) || "none") + " | " +
+    esc(scorerText(awayScorers) || "none") + "</div>" +
+    "<div>Team rating " + you.rating + " vs " + opp.rating + " · " + esc(you.style) + " vs " + esc(opp.style) +
+    " · " + esc(you.formation) + " vs " + esc(opp.formation) + "</div>" +
+    (rewards.length ? '<div class="reward-line">' + esc(rewards.join(" · ")) + "</div>" : "");
+  if (season.finished && isLeague) {
+    var table = sortedLeague();
+    var pos = leaguePosition();
+    resultHtml += "<div><strong>Season over.</strong> Champions: " + esc(table[0].name) +
+      ". You finished " + pos + (pos === 1 ? "st — champions, promotion party." :
+      pos === 2 ? "nd — promoted." : pos === 3 ? "rd — so close." : "th. Upgrade the squad and go again.") + "</div>";
+  }
+  season.lastResult = resultHtml;
+  saveManager();
+  renderClub(); renderMatchday(); renderLeague(); renderRivals();
+  setView("matchday");
+  setStatus("Full time: " + you.name + " " + hg + " - " + ag + " " + opp.name +
+    ". +" + coins + " coins, +" + xp + " XP." +
+    (rewards.length ? " " + rewards.join(" · ") : ""));
+  return { outcome: outcome, coins: coins, xp: xp, rewards: rewards };
+}
 function playMatch(opponentId) {
+  if (liveMatch && !liveMatch.recorded) {
+    setStatus("Your live match is still playing. Finish it or skip to full time first.");
+    setView("matchday");
+    return;
+  }
   if (!managerState.profile) {
     setStatus("Create your club first, then play your first match.");
     setView("club");
@@ -1599,48 +2014,205 @@ function playMatch(opponentId) {
   }
   var isLeague = season.queue.indexOf(opp.id) !== -1;
   var sim = simulateMatch(you, opp, true);
-  var hg = sim.homeGoals, ag = sim.awayGoals;
-  var outcome = hg > ag ? "W" : (hg < ag ? "L" : "D");
-  var coins = outcome === "W" ? 60 : (outcome === "D" ? 25 : 10);
-  managerState.coins += coins;
-  if (isLeague) {
-    applyResult(you, opp, hg, ag);
-    season.queue = season.queue.filter(function (id) { return id !== opp.id; });
-    season.form.push(outcome);
-    if (season.form.length > 5) season.form.shift();
-    /* Other clubs play each other so the table keeps moving. */
-    var others = season.teams.filter(function (t) { return t.id !== you.id && t.id !== opp.id; });
-    for (var i = 0; i + 1 < others.length; i += 2) {
-      var s2 = simulateMatch(others[i], others[i + 1], false);
-      applyResult(others[i], others[i + 1], s2.homeGoals, s2.awayGoals);
-    }
-    if (!season.queue.length) season.finished = true;
+  recordMatchResult(opp, sim.homeGoals, sim.awayGoals,
+    pickScorers(you, sim.homeGoals), pickScorers(opp, sim.awayGoals),
+    isLeague, 0, "Instant");
+}
+
+/* ----- Live matchday ----- */
+var liveMatch = null;
+var LIVE_DECISIONS = {
+  push: { label: "Push Forward", homeXg: 0.35, awayXg: 0.15, fatigue: 4,
+    text: "You push forward. More space at both ends now." },
+  sit: { label: "Sit Back", homeXg: -0.2, awayXg: -0.3, fatigue: -2,
+    text: "You sit back and protect the box. Fewer chances now." },
+  fresh: { label: "Fresh Legs", homeXg: 0.15, awayXg: -0.05, fatigue: -10,
+    text: "Fresh legs come on. Your team looks sharper and less tired." },
+  keep: { label: "Keep Shape", homeXg: 0, awayXg: 0, fatigue: 0,
+    text: "You keep the shape. No change." }
+};
+function liveCommentary(text) {
+  liveMatch.commentary.unshift(text);
+  renderLiveMatch();
+}
+function renderLiveMatch() {
+  var box = document.getElementById("liveBox");
+  if (!box) return;
+  if (!liveMatch) { box.hidden = true; return; }
+  box.hidden = false;
+  var minute = document.getElementById("liveMinute");
+  if (minute) minute.textContent = liveMatch.minute + "'";
+  var score = document.getElementById("liveScore");
+  if (score) score.textContent = liveMatch.youName + " " + liveMatch.homeGoals +
+    " - " + liveMatch.awayGoals + " " + liveMatch.oppName;
+  var chances = document.getElementById("liveChances");
+  if (chances) chances.textContent = "Chances " + liveMatch.homeChances + " - " + liveMatch.awayChances;
+  var bar = document.getElementById("momentumBar");
+  if (bar) {
+    var pct = clamp(50 + liveMatch.momentum / 2, 4, 96);
+    bar.style.width = pct + "%";
   }
-  var resultHtml = '<div class="match-score">' + esc(you.name) + " " + hg + " - " + ag + " " + esc(opp.name) + "</div>" +
-    "<div>" + (outcome === "W" ? "Win" : outcome === "D" ? "Draw" : "Loss") + " · +" + coins + " coins" +
-    (isLeague ? " · League match" : " · Friendly head-to-head") + "</div>" +
-    "<div>Scorers: " + esc(scorersFor(you, hg).join(", ") || "none") + " | " +
-    esc(scorersFor(opp, ag).join(", ") || "none") + "</div>" +
-    "<div>Team rating " + you.rating + " vs " + opp.rating + " · " + esc(you.style) + " vs " + esc(opp.style) +
-    " · " + esc(you.formation) + " vs " + esc(opp.formation) + "</div>";
-  if (season.finished) {
-    var table = sortedLeague();
-    var pos = table.map(function (t) { return t.id; }).indexOf("you") + 1;
-    resultHtml += "<div><strong>Season over.</strong> Champions: " + esc(table[0].name) +
-      ". You finished " + pos + (pos === 1 ? "st — champions, promotion party." :
-      pos === 2 ? "nd — promoted." : pos === 3 ? "rd — so close." : "th. Upgrade the squad and go again.") + "</div>";
+  var decision = document.getElementById("decisionBox");
+  if (decision) decision.hidden = !liveMatch.awaitingDecision;
+  var feed = document.getElementById("commentaryBox");
+  if (feed) {
+    feed.innerHTML = liveMatch.commentary.slice(0, 30).map(function (line) {
+      return "<p>" + esc(line) + "</p>";
+    }).join("");
   }
-  season.lastResult = resultHtml;
-  saveManager();
-  renderClub(); renderMatchday(); renderLeague(); renderRivals();
+  var skip = document.getElementById("btnSkipLive");
+  if (skip) skip.disabled = liveMatch.recorded;
+}
+function startLiveMatch() {
+  if (liveMatch && !liveMatch.recorded) {
+    setStatus("Your live match is already playing.");
+    setView("matchday");
+    return;
+  }
+  if (!managerState.profile) {
+    setStatus("Create your club first, then play your first match.");
+    setView("club");
+    return;
+  }
+  syncUserTeam();
+  var you = managerState.season.teams.filter(function (t) { return t.kind === "you"; })[0];
+  var opp = nextOpponent();
+  if (!opp) {
+    setStatus("Season finished. Reset the season to play again.");
+    renderMatchday(); renderLeague();
+    return;
+  }
+  liveMatch = {
+    oppId: opp.id, youName: you.name, oppName: opp.name,
+    isLeague: managerState.season.queue.indexOf(opp.id) !== -1,
+    minute: 0, homeGoals: 0, awayGoals: 0, homeChances: 0, awayChances: 0,
+    momentum: 0, commentary: [], homeScorers: [], awayScorers: [],
+    modifiers: { homeXg: 0, awayXg: 0 }, extraFatigue: 0,
+    decisionsMade: [], awaitingDecision: false, decisionPoints: [45, 65],
+    recorded: false, timer: null
+  };
   setView("matchday");
-  setStatus("Full time: " + you.name + " " + hg + " - " + ag + " " + opp.name + ". +" + coins + " coins.");
+  liveCommentary("0' Kick-off. " + you.name + " vs " + opp.name + ". " +
+    (managerState.trainingFocus ? "Training focus: " + managerState.trainingFocus + ". " : "") +
+    "Good luck, manager.");
+  setStatus("Live match started. Watch the momentum and make your tactical calls.");
+  liveMatch.timer = window.setInterval(tickLiveMinute, 80);
+  renderMatchday();
+}
+function tickLiveMinute() {
+  if (!liveMatch || liveMatch.recorded || liveMatch.awaitingDecision) return;
+  advanceLiveMinute();
+  if (liveMatch && !liveMatch.recorded && !liveMatch.awaitingDecision && liveMatch.minute < 90) {
+    renderLiveMatch();
+  }
+}
+function advanceLiveMinute() {
+  if (!liveMatch || liveMatch.recorded) return;
+  liveMatch.minute++;
+  var you = managerState.season.teams.filter(function (t) { return t.kind === "you"; })[0];
+  var opp = managerState.season.teams.filter(function (t) { return t.id === liveMatch.oppId; })[0];
+  var xg = expectedGoals(you, opp, true, liveMatch.modifiers);
+  var homeChanceP = clamp((xg.homeXg * 2.6) / 90, 0.005, 0.16);
+  var awayChanceP = clamp((xg.awayXg * 2.6) / 90, 0.005, 0.16);
+  liveMatch.momentum = clamp(liveMatch.momentum * 0.94, -100, 100);
+  if (Math.random() < homeChanceP) {
+    liveMatch.homeChances++;
+    liveMatch.momentum = clamp(liveMatch.momentum + 14, -100, 100);
+    if (Math.random() < 0.38) {
+      liveMatch.homeGoals++;
+      var scorer = pickScorers(you, 1, [liveMatch.minute])[0];
+      liveMatch.homeScorers.push(scorer);
+      liveMatch.momentum = clamp(liveMatch.momentum + 25, -100, 100);
+      liveMatch.commentary.unshift(liveMatch.minute + "' GOAL! " + scorer.name +
+        " scores for " + liveMatch.youName + ". " + liveMatch.homeGoals + " - " + liveMatch.awayGoals + ".");
+    } else {
+      liveMatch.commentary.unshift(liveMatch.minute + "' Chance for " + liveMatch.youName +
+        ", but it goes wide. The crowd groans.");
+    }
+  } else if (Math.random() < awayChanceP) {
+    liveMatch.awayChances++;
+    liveMatch.momentum = clamp(liveMatch.momentum - 14, -100, 100);
+    if (Math.random() < 0.38) {
+      liveMatch.awayGoals++;
+      var oppScorer = pickScorers(opp, 1, [liveMatch.minute])[0];
+      liveMatch.awayScorers.push(oppScorer);
+      liveMatch.momentum = clamp(liveMatch.momentum - 25, -100, 100);
+      liveMatch.commentary.unshift(liveMatch.minute + "' Goal for " + liveMatch.oppName +
+        ". " + oppScorer.name + " makes it " + liveMatch.homeGoals + " - " + liveMatch.awayGoals + ".");
+    } else {
+      liveMatch.commentary.unshift(liveMatch.minute + "' Chance for " + liveMatch.oppName +
+        ", saved. Your keeper keeps you in it.");
+    }
+  } else if (liveMatch.minute % 15 === 0 && liveMatch.minute < 90) {
+    liveMatch.commentary.unshift(liveMatch.minute + "' " +
+      (liveMatch.momentum > 18 ? liveMatch.youName + " are on top. Keep pushing." :
+       liveMatch.momentum < -18 ? liveMatch.oppName + " are building pressure. Stay calm." :
+       "Even game. One moment could decide it."));
+  }
+  if (liveMatch.decisionPoints.indexOf(liveMatch.minute) !== -1 && liveMatch.minute < 90) {
+    liveMatch.awaitingDecision = true;
+    liveMatch.commentary.unshift(liveMatch.minute + "' " +
+      (liveMatch.minute === 45 ? "Half-time." : "Time for a change?") +
+      " Score is " + liveMatch.homeGoals + " - " + liveMatch.awayGoals +
+      ". Make your tactical decision.");
+    renderLiveMatch();
+    return;
+  }
+  if (liveMatch.minute >= 90) finishLiveMatch();
+}
+function applyLiveDecision(key) {
+  if (!liveMatch || !liveMatch.awaitingDecision || !LIVE_DECISIONS[key]) return;
+  var decision = LIVE_DECISIONS[key];
+  liveMatch.modifiers.homeXg += decision.homeXg;
+  liveMatch.modifiers.awayXg += decision.awayXg;
+  liveMatch.extraFatigue += decision.fatigue;
+  liveMatch.decisionsMade.push(key);
+  liveMatch.awaitingDecision = false;
+  liveMatch.commentary.unshift(liveMatch.minute + "' Decision: " + decision.label + ". " + decision.text);
+  renderLiveMatch();
+}
+function finishLiveMatch() {
+  if (!liveMatch || liveMatch.recorded) return;
+  liveMatch.recorded = true;
+  liveMatch.awaitingDecision = false;
+  if (liveMatch.timer) window.clearInterval(liveMatch.timer);
+  var opp = managerState.season.teams.filter(function (t) { return t.id === liveMatch.oppId; })[0];
+  liveMatch.commentary.unshift("90' Full time. " + liveMatch.youName + " " + liveMatch.homeGoals +
+    " - " + liveMatch.awayGoals + " " + liveMatch.oppName + ".");
+  renderLiveMatch();
+  recordMatchResult(opp, liveMatch.homeGoals, liveMatch.awayGoals,
+    liveMatch.homeScorers, liveMatch.awayScorers, liveMatch.isLeague,
+    liveMatch.extraFatigue, "Live");
+  renderLiveMatch();
+}
+function skipLiveMatch() {
+  if (!liveMatch || liveMatch.recorded) return;
+  if (liveMatch.timer) window.clearInterval(liveMatch.timer);
+  var guard = 0;
+  while (liveMatch && !liveMatch.recorded && liveMatch.minute < 90 && guard < 200) {
+    guard++;
+    if (liveMatch.awaitingDecision) {
+      /* Skipping means keep shape at any decision you pass. */
+      liveMatch.awaitingDecision = false;
+      liveMatch.decisionsMade.push("keep");
+      liveMatch.commentary.unshift(liveMatch.minute + "' Decision: Keep Shape (skipped).");
+    }
+    advanceLiveMinute();
+  }
+  if (liveMatch && !liveMatch.recorded) finishLiveMatch();
 }
 function resetSeason() {
+  if (liveMatch && !liveMatch.recorded) {
+    setStatus("Finish your live match before resetting the season.");
+    setView("matchday");
+    return;
+  }
   var friends = managerState.season
     ? managerState.season.teams.filter(function (t) { return t.kind === "friend"; })
     : [];
   managerState.season = null;
+  managerState.seasonNumber++;
+  managerState.trainingFocus = null;
   ensureSeason();
   friends.forEach(function (f) {
     var fresh = makeLeagueTeam(f.id, f.name, f.manager, "friend", f.rating, f.style, f.formation, f.colour);
@@ -1655,6 +2227,223 @@ function resetSeason() {
 }
 
 /* ----- Manager rendering ----- */
+/* ----- Dashboard, objectives, market, records rendering ----- */
+function nextBestAction() {
+  if (!managerState.profile) {
+    return { id: "create", label: "Create your club", hint: "Start here: name your club and pick a style. It takes under a minute." };
+  }
+  var cond = squadConditionAverages();
+  var opp = nextOpponent();
+  if (opp && cond.fatigue >= 65 && managerState.trainingFocus !== "Recovery") {
+    return { id: "train-recovery", label: "Choose Recovery training",
+      hint: "Your squad is Tired (fatigue " + Math.round(cond.fatigue) + "). Recovery training will freshen them before the next match." };
+  }
+  if (opp && !managerState.trainingFocus) {
+    return { id: "train", label: "Choose training for the next match",
+      hint: "Pick Finishing, Pressing, Defending or Recovery in Matchday. Small boost, big difference." };
+  }
+  if (opp) {
+    return { id: "play-live", label: "Play live vs " + opp.name,
+      hint: "Training is set (" + managerState.trainingFocus + "). Play minute by minute and make the tactical calls." };
+  }
+  var bestVals = Object.keys(managerState.best).map(function (k) { return managerState.best[k]; });
+  var best = bestVals.length ? Math.max.apply(null, bestVals) : 0;
+  if (best < 70) {
+    return { id: "challenge", label: "Do a tactics challenge",
+      hint: "Season finished. Reach a 70 challenge score to boost your team rating and earn coins." };
+  }
+  return { id: "reset", label: "Start a new season",
+    hint: "Season finished. Reset in Matchday and chase the title again with your stronger squad." };
+}
+function runNextAction() {
+  var action = nextBestAction();
+  if (action.id === "create") {
+    setView("club");
+    var input = document.getElementById("inputManagerName");
+    if (input) input.focus();
+  } else if (action.id === "train-recovery") {
+    chooseTraining("Recovery");
+    setView("matchday");
+  } else if (action.id === "train") {
+    setView("matchday");
+  } else if (action.id === "play-live") {
+    startLiveMatch();
+  } else if (action.id === "challenge") {
+    setView("challenges");
+  } else if (action.id === "reset") {
+    setView("matchday");
+  }
+}
+function renderDashboard() {
+  var box = document.getElementById("dashboardBox");
+  var btn = document.getElementById("btnNextAction");
+  var objectives = document.getElementById("objectivesBox");
+  if (!box) return;
+  var action = nextBestAction();
+  if (btn) btn.textContent = action.label;
+  if (!managerState.profile) {
+    box.innerHTML = "<p><strong>Welcome, manager.</strong> Create a club, train your squad, " +
+      "play live matches, sign players and chase trophies.</p>" +
+      '<div class="stat-grid"><div class="stat-box"><b>1</b><span>Manager level</span></div>' +
+      '<div class="stat-box"><b>' + managerState.coins + '</b><span>Coins</span></div>' +
+      '<div class="stat-box"><b>0/100</b><span>XP to level 2</span></div></div>' +
+      '<p class="next-step">' + esc(action.hint) + "</p>";
+  } else {
+    syncUserTeam();
+    var pos = leaguePosition();
+    var opp = nextOpponent();
+    var cond = squadConditionAverages();
+    var form = managerState.season && managerState.season.form.length
+      ? managerState.season.form.join(" ") : "—";
+    box.innerHTML =
+      '<div class="club-head"><div class="club-badge" style="background:' + esc(managerState.profile.colour) + '">' +
+      esc(managerState.profile.club.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase()) +
+      "</div><div><h3>" + esc(managerState.profile.club) + "</h3><p>Manager " +
+      esc(managerState.profile.manager) + " · Level " + managerLevel() + " · " +
+      esc(managerState.profile.style) + " · " + esc(managerState.profile.formation) + "</p></div></div>" +
+      '<div class="stat-grid">' +
+      '<div class="stat-box"><b>' + managerState.coins + '</b><span>Coins</span></div>' +
+      '<div class="stat-box"><b>' + (pos || "—") + '</b><span>League position</span></div>' +
+      '<div class="stat-box"><b>' + teamRating() + '</b><span>Team rating</span></div></div>' +
+      '<p class="field-label">Manager XP: level ' + managerLevel() + " (" + xpInLevel() + "/100 to next level)</p>" +
+      '<div class="progress-track"><div class="progress-fill" style="width:' + xpInLevel() + '%"></div></div>' +
+      "<p>Form: <span class=\"form-dots\">" + esc(form) + "</span> · Squad: " +
+      fatigueLabel(cond.fatigue) + " (" + Math.round(cond.fatigue) + " fatigue) · Morale " +
+      moraleLabel(cond.morale) + " (" + Math.round(cond.morale) + ")</p>" +
+      "<p><strong>Next fixture:</strong> " + (opp
+        ? esc(managerState.profile.club) + " vs " + esc(opp.name) + " (" +
+          (opp.kind === "cpu" ? "CPU manager" : "Friend") + ", rating " + opp.rating + ")"
+        : "Season finished. Reset the season in Matchday.") + "</p>" +
+      '<p class="next-step">Next best action: ' + esc(action.hint) + "</p>" +
+      (managerState.lastReward ? '<p class="reward-line">' + esc(managerState.lastReward) + "</p>" : "");
+  }
+  if (objectives) {
+    objectives.innerHTML = OBJECTIVES.map(function (obj) {
+      var claimed = !!managerState.objectivesClaimed[objectiveKey(obj)];
+      var value = 0;
+      try { value = obj.progress(); } catch (e) { value = 0; }
+      var pct = clamp(Math.round((Math.min(value, obj.target) / obj.target) * 100), 0, 100);
+      var detail = obj.detail ? obj.detail() : Math.min(value, obj.target) + " / " + obj.target;
+      return '<div class="objective' + (claimed ? " claimed" : "") + '">' +
+        "<strong>" + (claimed ? "✓ " : "") + esc(obj.name) + "</strong>" +
+        "<small>" + esc(detail) + " · Reward " + obj.coins + " coins + " + obj.xp + " XP" +
+        (claimed ? " · Claimed" : "") + "</small>" +
+        '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div></div>';
+    }).join("");
+  }
+}
+function renderMarket() {
+  var box = document.getElementById("marketBox");
+  var confirm = document.getElementById("marketConfirm");
+  if (!box) return;
+  if (!managerState.profile) {
+    box.innerHTML = '<p class="note">Create your club to see transfer targets.</p>';
+    if (confirm) confirm.innerHTML = "";
+    return;
+  }
+  box.innerHTML = managerState.market.map(function (m) {
+    var replaced = replacementFor(m);
+    var net = marketNetPrice(m);
+    var gain = m.rating - replaced.rating;
+    return '<div class="market-card"><span class="rating">' + m.rating + '</span>' +
+      '<span class="role">' + esc(m.role) + "</span><strong>" + esc(m.name) + "</strong>" +
+      "<small>Pace " + m.pace + " · Passing " + m.passing + " · Defending " + m.defending + "</small>" +
+      "<small>Price " + m.price + " coins − trade-in " + tradeInValue(replaced) +
+      " = <strong>" + net + " coins</strong></small>" +
+      "<small>Replaces " + esc(replaced.name) + " (" + esc(replaced.role) + " " + replaced.rating + ") · " +
+      (gain > 0 ? "+" + gain + " rating" : gain === 0 ? "same rating" : gain + " rating") + "</small>" +
+      '<button type="button" class="btn" data-market="' + esc(m.id) + '">Sign ' + esc(m.name) +
+      " · " + net + " coins</button></div>";
+  }).join("") || '<p class="note">Market is empty. Refresh it or play a match.</p>';
+  box.querySelectorAll("[data-market]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      pendingMarketId = btn.getAttribute("data-market");
+      renderMarket();
+    });
+  });
+  if (confirm) {
+    var listing = managerState.market.filter(function (m) { return m.id === pendingMarketId; })[0];
+    if (!listing) { confirm.innerHTML = ""; return; }
+    var replaced2 = replacementFor(listing);
+    var net2 = marketNetPrice(listing);
+    confirm.innerHTML = "<p><strong>Confirm signing?</strong> " + esc(listing.name) + " (" +
+      esc(listing.role) + " " + listing.rating + ") replaces " + esc(replaced2.name) + " (" +
+      esc(replaced2.role) + " " + replaced2.rating + "). You pay " + net2 +
+      " coins after trade-in. Squad stays at 11.</p>" +
+      '<div class="row"><button type="button" id="btnConfirmBuy" class="btn btn-primary">Confirm signing · ' +
+      net2 + ' coins</button><button type="button" id="btnCancelBuy" class="btn">Cancel</button></div>';
+    var yes = document.getElementById("btnConfirmBuy");
+    if (yes) yes.addEventListener("click", function () { buyMarketPlayer(listing.id); });
+    var no = document.getElementById("btnCancelBuy");
+    if (no) no.addEventListener("click", function () { pendingMarketId = null; renderMarket(); });
+  }
+}
+function renderRecords() {
+  var scorersBox = document.getElementById("topScorersBox");
+  var resultsBox = document.getElementById("resultsBox");
+  var trophiesBox = document.getElementById("achievementsBox");
+  if (scorersBox) {
+    var counts = {};
+    managerState.resultsHistory.forEach(function (r) {
+      (r.scorers || []).forEach(function (g) { counts[g.name] = (counts[g.name] || 0) + 1; });
+    });
+    var top = Object.keys(counts).map(function (name) {
+      return { name: name, goals: counts[name] };
+    }).sort(function (a, b) { return b.goals - a.goals; }).slice(0, 8);
+    scorersBox.innerHTML = top.length
+      ? '<table class="board-table"><thead><tr><th>Player</th><th>Goals</th></tr></thead><tbody>' +
+        top.map(function (t) {
+          return "<tr><td>" + esc(t.name) + "</td><td><strong>" + t.goals + "</strong></td></tr>";
+        }).join("") + "</tbody></table>"
+      : '<p class="note">No goals yet. Play a match and your scorers will appear here.</p>';
+  }
+  if (resultsBox) {
+    var recent = managerState.resultsHistory.slice(-10).reverse();
+    resultsBox.innerHTML = recent.length
+      ? recent.map(function (r) {
+          return '<div class="result-row"><strong>' + esc(managerState.profile ? managerState.profile.club : "Your club") +
+            " " + r.homeGoals + " - " + r.awayGoals + " " + esc(r.opponent) + "</strong> " +
+            '<span class="tag">' + esc(r.outcome) + "</span> " +
+            '<span class="tag">' + (r.isLeague ? "League" : "Friendly") + "</span>" +
+            "<small>" + esc(r.date) + " · Scorers: " + esc(scorerText(r.scorers || []) || "none") +
+            " | " + esc(scorerText(r.oppScorers || []) || "none") + "</small></div>";
+        }).join("")
+      : '<p class="note">No results yet. Your match history will build here.</p>';
+  }
+  if (trophiesBox) {
+    trophiesBox.innerHTML = ACHIEVEMENTS.map(function (ach) {
+      var unlocked = !!managerState.achievements[ach.id];
+      return '<div class="trophy' + (unlocked ? " unlocked" : " locked") + '">' +
+        "<strong>" + (unlocked ? "★ " : "☆ ") + esc(ach.name) + "</strong>" +
+        "<small>" + esc(ach.desc) + (unlocked ? " Unlocked " + esc(managerState.achievements[ach.id]) + "." : " Locked.") +
+        "</small></div>";
+    }).join("");
+  }
+}
+function renderTraining() {
+  var box = document.getElementById("trainingBox");
+  if (!box) return;
+  if (!managerState.profile) {
+    box.innerHTML = '<p class="note">Create your club first, then choose training.</p>';
+    return;
+  }
+  var cond = squadConditionAverages();
+  box.innerHTML = Object.keys(TRAINING).map(function (focus) {
+    var active = managerState.trainingFocus === focus;
+    return '<button type="button" class="btn training-btn' + (active ? " active" : "") +
+      '" data-training="' + esc(focus) + '">' + esc(focus) +
+      "<small>" + esc(TRAINING[focus].desc) + "</small></button>";
+  }).join("") +
+    '<p class="note">Squad now: ' + fatigueLabel(cond.fatigue) + " (" + Math.round(cond.fatigue) +
+    " fatigue) · Morale " + moraleLabel(cond.morale) + " (" + Math.round(cond.morale) + "). " +
+    (managerState.trainingFocus
+      ? "Selected for next match: " + esc(managerState.trainingFocus) + "."
+      : "No training selected yet.") + "</p>";
+  box.querySelectorAll("[data-training]").forEach(function (btn) {
+    btn.addEventListener("click", function () { chooseTraining(btn.getAttribute("data-training")); });
+  });
+}
+
 var selectedColour = BADGE_COLOURS[0];
 function renderWizard() {
   var manager = document.getElementById("inputManagerName");
@@ -1681,12 +2470,17 @@ function renderClub() {
   var setup = document.getElementById("clubSetupCard");
   var card = document.getElementById("clubCard");
   var squadCard = document.getElementById("squadCard");
+  var transferCard = document.getElementById("transferCard");
+  var recordsCard = document.getElementById("recordsCard");
   if (!setup) return;
   var has = !!managerState.profile;
   setup.hidden = has;
   card.hidden = !has;
   squadCard.hidden = !has;
-  if (!has) { renderWizard(); return; }
+  if (transferCard) transferCard.hidden = !has;
+  if (recordsCard) recordsCard.hidden = !has;
+  renderDashboard();
+  if (!has) { renderWizard(); renderRecords(); return; }
   syncUserTeam();
   var p = managerState.profile;
   var initials = p.club.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
@@ -1698,7 +2492,11 @@ function renderClub() {
       '<div class="stat-grid"><div class="stat-box"><b>' + teamRating() + '</b><span>Team rating</span></div>' +
       '<div class="stat-box"><b>' + managerState.coins + '</b><span>Coins</span></div>' +
       '<div class="stat-box"><b>' + Math.round(bestChallengeAvg()) + '</b><span>Best tactics avg</span></div></div>' +
-      '<p class="note">Team rating = squad average + style/formation fit + tactic level + challenge bonus. Win challenges and matches to earn coins.</p>';
+      '<p class="note">Team rating = squad ' + Math.round(teamRatingBreakdown().squad) +
+      " + fit " + teamRatingBreakdown().fit + " + tactic " + teamRatingBreakdown().tactic +
+      " + challenge " + teamRatingBreakdown().board + " + morale " + teamRatingBreakdown().morale +
+      " + fatigue " + teamRatingBreakdown().fatigue + " + training " + teamRatingBreakdown().training +
+      ". Rest tired players and keep morale happy.</p>";
   }
   var styleChange = document.getElementById("selStyleChange");
   if (styleChange) {
@@ -1730,12 +2528,26 @@ function renderClub() {
       return '<div class="player-card"><span class="rating">' + pl.rating + '</span>' +
         '<span class="role">' + esc(pl.role) + "</span><strong>" + esc(pl.name) + "</strong>" +
         "<small>Pace " + pl.pace + " · Passing " + pl.passing + " · Defending " + pl.defending + "</small>" +
-        '<button type="button" class="btn" data-upgrade="' + pl.index + '">Upgrade +1 · ' + cost + " coins</button></div>";
+        '<small><span class="tag">' + pl.fatigueLabel + " " + Math.round(pl.fatigue) + '</span> ' +
+        '<span class="tag">Morale ' + pl.moraleLabel + " " + Math.round(pl.morale) + "</span>" +
+        (pl.bought ? ' <span class="tag">Signing</span>' : "") + "</small>" +
+        '<button type="button" class="btn" data-upgrade="' + pl.index + '">Upgrade +1 · ' + cost + " coins</button>" +
+        '<button type="button" class="btn" data-sell="' + pl.index + '">Sell player</button></div>';
     }).join("");
     squadBox.querySelectorAll("[data-upgrade]").forEach(function (btn) {
       btn.addEventListener("click", function () { upgradePlayer(Number(btn.getAttribute("data-upgrade"))); });
     });
+    squadBox.querySelectorAll("[data-sell]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var pl = squadPlayers()[Number(btn.getAttribute("data-sell"))];
+        setStatus("You cannot sell " + pl.name + " on their own, because your squad must stay at 11. " +
+          "Buy a replacement in the transfer market and you will get a " + tradeInValue(pl) + " coin trade-in instead.");
+      });
+    });
   }
+  renderDashboard();
+  renderMarket();
+  renderRecords();
 }
 function buyTactic(style) {
   var locked = managerState.unlockedStyles.indexOf(style) === -1;
@@ -1754,7 +2566,7 @@ function upgradePlayer(index) {
   managerState.coins -= cost;
   managerState.upgrades[index] = (managerState.upgrades[index] || 0) + 1;
   saveManager(); renderClub();
-  setStatus(SQUAD_BASE[index][0] + " upgraded. Team rating " + teamRating() + ".");
+  setStatus(squadPlayers()[index].name + " upgraded. Team rating " + teamRating() + ".");
 }
 function createClub() {
   var manager = document.getElementById("inputManagerName").value.trim();
@@ -1773,6 +2585,8 @@ function createClub() {
   if (nameInput && !nameInput.value) nameInput.value = manager;
   ensureSeason();
   syncUserTeam();
+  managerState.xp += 20;
+  checkProgression();
   saveManager();
   renderClub(); renderMatchday(); renderLeague();
   setStatus(club + " created. Team rating " + teamRating() + ". Step 4: go to Matchday and play your first match.");
@@ -1784,6 +2598,8 @@ function renderMatchday() {
   if (!managerState.profile) {
     box.innerHTML = '<p class="note">Create your club in My Club first. It takes under a minute.</p>';
     if (seasonBox) seasonBox.innerHTML = "";
+    renderTraining();
+    renderLiveMatch();
     return;
   }
   syncUserTeam();
@@ -1801,8 +2617,16 @@ function renderMatchday() {
   if (seasonBox) {
     seasonBox.innerHTML = "<p>Season progress: " + played + " of " + total + " league matches played.</p>" +
       "<p>Form: <span class=\"form-dots\">" + esc(season.form.join(" ") || "—") + "</span></p>" +
-      "<p class=\"note\">Coins: " + managerState.coins + " · Team rating: " + teamRating() + "</p>";
+      "<p class=\"note\">Coins: " + managerState.coins + " · Team rating: " + teamRating() +
+      " · Manager level " + managerLevel() + " (" + xpInLevel() + "/100 XP)</p>";
   }
+  renderTraining();
+  renderLiveMatch();
+  var liveActive = !!(liveMatch && !liveMatch.recorded);
+  var btnInstant = document.getElementById("btnPlayMatch");
+  var btnLive = document.getElementById("btnPlayLive");
+  if (btnInstant) btnInstant.disabled = liveActive;
+  if (btnLive) btnLive.disabled = liveActive;
 }
 function renderLeague() {
   var box = document.getElementById("leagueBox");
@@ -2010,6 +2834,17 @@ function initExtras() {
   });
   var btnPlayMatch = document.getElementById("btnPlayMatch");
   if (btnPlayMatch) btnPlayMatch.addEventListener("click", function () { playMatch(); });
+  var btnPlayLive = document.getElementById("btnPlayLive");
+  if (btnPlayLive) btnPlayLive.addEventListener("click", startLiveMatch);
+  var btnSkipLive = document.getElementById("btnSkipLive");
+  if (btnSkipLive) btnSkipLive.addEventListener("click", skipLiveMatch);
+  document.querySelectorAll("[data-decision]").forEach(function (btn) {
+    btn.addEventListener("click", function () { applyLiveDecision(btn.getAttribute("data-decision")); });
+  });
+  var btnNextAction = document.getElementById("btnNextAction");
+  if (btnNextAction) btnNextAction.addEventListener("click", runNextAction);
+  var btnRefreshMarket = document.getElementById("btnRefreshMarket");
+  if (btnRefreshMarket) btnRefreshMarket.addEventListener("click", refreshMarket);
   var btnResetSeason = document.getElementById("btnResetSeason");
   if (btnResetSeason) btnResetSeason.addEventListener("click", resetSeason);
   var btnLeagueMatchday = document.getElementById("btnLeagueMatchday");
@@ -2118,6 +2953,7 @@ function initExtras() {
   }
 
   setMode(managerState.mode || "beginner");
+  checkProgression();
   renderChallengeList();
   renderLeaderboard();
   renderClub();

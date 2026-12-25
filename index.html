@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Footballtea">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body data-view="tactics">
 <header class="topbar">
@@ -55,6 +55,14 @@
 
     <!-- MY CLUB -->
     <div class="view" id="view-club">
+      <section class="card" id="dashboardCard">
+        <h2>Manager home</h2>
+        <div id="dashboardBox"></div>
+        <button type="button" id="btnNextAction" class="btn btn-primary btn-big">Create your club</button>
+        <h3 class="subhead">Season objectives</h3>
+        <div id="objectivesBox"></div>
+      </section>
+
       <section class="card" id="clubSetupCard">
         <h2>Create your club</h2>
         <ol class="wizard-steps" id="wizardSteps">
@@ -99,6 +107,25 @@
         <h2>Squad</h2>
         <p class="note">Fictional players. Earn coins from challenges and matches, then upgrade a player to raise your team rating. No real money.</p>
         <div id="squadList" class="squad-list"></div>
+        <p class="note">You cannot sell a player on their own, because your squad must stay at 11. Buying a transfer replaces a player and gives you a trade-in discount instead.</p>
+      </section>
+
+      <section class="card" id="transferCard" hidden>
+        <h2>Transfer market</h2>
+        <p class="note">Fictional players, coins only. The market refreshes free after every match. A signing replaces the weakest player in that role, and their trade-in value lowers the price.</p>
+        <div id="marketBox" class="market-list"></div>
+        <div id="marketConfirm" class="market-confirm"></div>
+        <button type="button" id="btnRefreshMarket" class="btn">Refresh market · 10 coins</button>
+      </section>
+
+      <section class="card" id="recordsCard" hidden>
+        <h2>Records and trophies</h2>
+        <h3 class="subhead">Top scorers</h3>
+        <div id="topScorersBox"></div>
+        <h3 class="subhead">Results history</h3>
+        <div id="resultsBox"></div>
+        <h3 class="subhead">Trophies cabinet</h3>
+        <div id="achievementsBox" class="achievements-grid"></div>
       </section>
     </div>
 
@@ -107,7 +134,35 @@
       <section class="card">
         <h2>Matchday</h2>
         <div id="fixtureBox"></div>
-        <button type="button" id="btnPlayMatch" class="btn btn-primary btn-big">Play match</button>
+        <h3 class="subhead">Training before the match</h3>
+        <p class="note">Pick one focus. It applies to your next match, then you choose again.</p>
+        <div id="trainingBox" class="training-grid"></div>
+        <div class="row">
+          <button type="button" id="btnPlayLive" class="btn btn-primary btn-big">Play live match</button>
+          <button type="button" id="btnPlayMatch" class="btn btn-big">Instant result</button>
+        </div>
+        <div id="liveBox" class="live-box" hidden>
+          <div class="live-score-row">
+            <span id="liveMinute" class="live-minute">0'</span>
+            <strong id="liveScore">0 - 0</strong>
+            <span id="liveChances" class="note">Chances 0 - 0</span>
+          </div>
+          <p class="field-label">Momentum</p>
+          <div class="momentum-track" aria-label="Momentum"><div id="momentumBar"></div></div>
+          <div class="momentum-labels"><span>Your team</span><span>Opponent</span></div>
+          <div id="decisionBox" class="decision-box" hidden>
+            <p><strong>Tactical decision</strong></p>
+            <p class="note" id="decisionHint">What do you tell the team?</p>
+            <div class="decision-grid">
+              <button type="button" class="btn" data-decision="push">Push Forward<small>More chances for both teams, extra fatigue</small></button>
+              <button type="button" class="btn" data-decision="sit">Sit Back<small>Protect the box, fewer chances</small></button>
+              <button type="button" class="btn" data-decision="fresh">Fresh Legs<small>Sub on energy, lower fatigue</small></button>
+              <button type="button" class="btn" data-decision="keep">Keep Shape<small>No change</small></button>
+            </div>
+          </div>
+          <button type="button" id="btnSkipLive" class="btn">Skip to full time</button>
+          <div id="commentaryBox" class="commentary" aria-live="polite"></div>
+        </div>
         <div id="matchResult" class="match-result"></div>
         <p class="note">Results use your team rating, formation matchup, playing style matchup and your best challenge score, plus a little luck. CPU managers are computer teams, clearly labelled.</p>
       </section>
@@ -346,6 +401,6 @@ window.addEventListener("error", function (e) {
   if (s && !s.textContent) s.textContent = "Board error: " + (e.message || "script failed to start");
 });
 </script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
