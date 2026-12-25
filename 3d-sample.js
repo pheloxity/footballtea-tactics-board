@@ -76,7 +76,7 @@ function ballPositionAt(t) {
   return { x: 14, z: -26, y: 0.22, segment: 2, local: 1 };
 }
 
-var CAM_LIMITS = { azimuth: 2.6, elevationMin: 0.10, elevationMax: 1.45, distanceMin: 38, distanceMax: 140 };
+var CAM_LIMITS = { azimuth: 1.8, elevationMin: 0.20, elevationMax: 1.45, distanceMin: 38, distanceMax: 112 };
 function clampCamera(cam) {
   cam.azimuth = clamp(cam.azimuth, -CAM_LIMITS.azimuth, CAM_LIMITS.azimuth);
   cam.elevation = clamp(cam.elevation, CAM_LIMITS.elevationMin, CAM_LIMITS.elevationMax);
