@@ -1044,6 +1044,13 @@ setStatus("Demo ready: press Play to watch the 4-3-3 become a 3-2-5.");
 var installPrompt = null;
 var btnInstall = document.getElementById("btnInstall");
 
+/* Always show Install app so people can find it; if the browser has not
+   offered its install prompt yet, the button explains the menu route.
+   Hide it only when already running as the installed app. */
+if (btnInstall && window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+  btnInstall.hidden = true;
+}
+
 window.addEventListener("beforeinstallprompt", function (event) {
   event.preventDefault();
   installPrompt = event;
