@@ -389,3 +389,34 @@ table.league tr.you td { color: var(--lime); font-weight: 800; }
 @media (max-width: 640px) {
   .training-grid, .decision-grid, .market-list, .achievements-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- 3D-style players, animation, live mini pitch ---------- */
+.player-figure { pointer-events: none; }
+.player .hit-area { fill: rgba(0,0,0,0); }
+.player.moving .figure-shadow { opacity: 0.85; }
+.ball-trail { pointer-events: none; }
+#rangeScrub { width: 100%; accent-color: var(--lime-strong); min-height: 36px; }
+.live-pitch-wrap { position: relative; margin: 4px 0 12px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #0b2f4a; }
+#livePitch { display: block; width: 100%; height: auto; }
+.live-player, .live-ball { transition: transform 0.45s linear; }
+.goal-flash {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 16px; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(182,240,156,0.34), rgba(7,24,43,0.12) 68%);
+  color: #ffffff; font-size: clamp(1.5rem, 6vw, 2.6rem); font-weight: 900;
+  letter-spacing: 1px; text-shadow: 0 3px 18px rgba(0,0,0,0.75);
+  animation: goalFlash 0.9s ease-out;
+}
+.goal-flash[hidden] { display: none; }
+.goal-flash.away { background: radial-gradient(circle at 50% 50%, rgba(255,122,102,0.36), rgba(7,24,43,0.12) 68%); }
+@keyframes goalFlash {
+  0% { opacity: 0; transform: scale(0.86); }
+  35% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring { animation: none; opacity: 0.55; }
+  .live-player, .live-ball { transition: none; }
+  .goal-flash { animation: none; }
+  .progress-fill, #momentumBar { transition: none; }
+}

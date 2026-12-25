@@ -3,12 +3,12 @@
 /* Footballtea Tactics Board offline support.
    Bump CACHE_NAME whenever the program files change so installed apps
    pick up the new version instead of serving a stale copy. */
-var CACHE_NAME = "footballtea-tactics-board-v7";
+var CACHE_NAME = "footballtea-tactics-board-v8";
 var APP_FILES = [
   "./",
   "./index.html",
-  "./styles.css?v=6",
-  "./app.js?v=7",
+  "./styles.css?v=7",
+  "./app.js?v=8",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",

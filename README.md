@@ -18,10 +18,11 @@ Live demo: https://pheloxity.github.io/footballtea-tactics-board/
    automatic coin/XP rewards. Name your manager and club, pick a badge
    colour, a playing style (High Press, Possession, Counter-Attack or Park
    the Bus) and a formation. The setup steps show exactly what to tap next.
-2. **Matchday** — choose training, then play live minute by minute with
-   commentary, momentum and tactical decisions at half-time and around 65'
-   (Push Forward, Sit Back, Fresh Legs, Keep Shape), or take the instant
-   result. Results use your team rating, formation matchup, playing style
+2. **Matchday** — choose training, then play live minute by minute on the
+   animated mini pitch (22 figures move with momentum, the ball attacks the
+   right end on chances, and goals flash the scorer's name) with commentary
+   and tactical decisions at half-time and around 65' (Push Forward, Sit
+   Back, Fresh Legs, Keep Shape), or take the instant result. Results use your team rating, formation matchup, playing style
    matchup, training, decisions and your best challenge score, plus luck.
 3. **Tactics** — the board. Follow the 5-step beginner guide, or tap a
    one-tap tactic (Pressing Trap, False 9, Overlap Overload, Counter-Attack,
@@ -86,6 +87,26 @@ The board is an installable web app (PWA):
 After the first load it also works offline. Updates arrive automatically
 when a new version is published to GitHub Pages.
 
+## 3D players and animation
+
+- **Player view** (Tactics tab): **3D players** is the default for new
+  users — upright manager-game style figures with head, jersey and number,
+  shorts, swinging legs and arms, ground shadows, and depth scaling
+  (players on the far side look smaller, near side bigger). **Classic**
+  switches back to simple round tokens. Your choice is remembered.
+- Playback uses smooth easing with a slight per-player stagger, figures
+  face their running direction with a leg-swing/body-bob run cycle, and
+  the ball rolls with spin and a subtle trail. Shadows stretch with speed.
+- **Timeline** slider scrubs the animation frame by frame; press Play to
+  run from wherever you scrubbed to. **Camera follow ball** gently zooms
+  and pans toward the ball while playing (dragging stays accurate, and
+  stopping returns to the full pitch).
+- Devices set to reduced motion get calmer bobbing and no camera movement.
+- Honest note: this is a polished 2.5D style built for a lightweight
+  offline app, not true PES-quality realistic 3D models. A future phase
+  could swap the figure renderer for real WebGL/Three.js 3D players
+  without changing boards, saves or the manager game.
+
 ## Board features
 
 - Two teams of 11 draggable players (mouse and touch) plus a draggable ball.
@@ -94,7 +115,8 @@ when a new version is published to GitHub Pages.
 - Five-lanes and thirds guides toggle.
 - Landscape 16:9 for long videos, portrait 9:16 for Shorts. Players, arrows,
   zones and frames keep their positions in both.
-- Animation keyframes with eased movement, play/pause, stop, speed and loop.
+- Animation keyframes with eased, staggered movement, play/pause, stop,
+  speed, loop, timeline scrubbing and optional camera follow.
   Demo preloaded: a 4-3-3 morphing into a 3-2-5.
 - Click a player (Pro mode) to edit number, label and pulse highlight.
 - Export PNG (2560×1440 landscape, 1440×2560 portrait), export/import

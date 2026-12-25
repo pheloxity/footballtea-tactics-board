@@ -179,7 +179,46 @@ var drag = null; /* {kind:'player'|'ball'|'draw', ...} */
 var previewDrawing = null;
 var activeFrameIndex = 0;
 
-var anim = { playing: false, raf: null, startedAt: 0, offset: 0 };
+var anim = { playing: false, raf: null, startedAt: 0, offset: 0, currentElapsed: 0, lastStep: 0 };
+
+/* View preferences: 2.5D "3D players" renderer (default for new users) and
+   camera follow. Stored separately from the board/manager saves so share
+   links and templates never reset how a user likes to watch. A future true
+   WebGL/Three.js phase can replace drawFigure3d() without touching state. */
+var VIEW_PREFS_KEY = "footballtea-view-prefs-v1";
+var viewPrefs = { playerStyle: "3d", cameraFollow: false };
+try {
+  var savedPrefs = JSON.parse(window.localStorage.getItem(VIEW_PREFS_KEY) || "null");
+  if (savedPrefs && typeof savedPrefs === "object") {
+    if (savedPrefs.playerStyle === "classic" || savedPrefs.playerStyle === "3d") {
+      viewPrefs.playerStyle = savedPrefs.playerStyle;
+    }
+    viewPrefs.cameraFollow = !!savedPrefs.cameraFollow;
+  }
+} catch (e) { /* defaults: 3D players, camera off */ }
+function saveViewPrefs() {
+  try { window.localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify(viewPrefs)); } catch (e) {}
+}
+var REDUCED_MOTION = !!(window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+/* Per-player motion derived during playback/scrubbing: velocity, facing,
+   run-cycle phase. Keyed "team:id". Ball spin/trail tracked alongside. */
+var motionState = {};
+var prevScreenPos = {};
+var ballMotion = { spin: 0, speed: 0, trail: [] };
+var cameraState = { scale: 1, cx: 0, cy: 0 };
+function motionFor(teamKey, player) {
+  var key = teamKey + ":" + player.id;
+  if (!motionState[key]) motionState[key] = { speed: 0, facing: teamKey === "home" ? 1 : -1, phase: 0, moving: false };
+  return motionState[key];
+}
+function resetMotion() {
+  motionState = {};
+  prevScreenPos = {};
+  ballMotion = { spin: 0, speed: 0, trail: [] };
+  cameraState = { scale: 1, cx: 0, cy: 0 };
+}
 
 var svg = document.getElementById("board");
 var stage = document.getElementById("stage");
@@ -227,9 +266,15 @@ function fromScreen(sx, sy) {
 
 function pointerToPitch(evt) {
   var rect = svg.getBoundingClientRect();
-  var g = geom();
+  var g = geom(), p = g.pitch;
   var sx = ((evt.clientX - rect.left) / rect.width) * g.W;
   var sy = ((evt.clientY - rect.top) / rect.height) * g.H;
+  if (cameraState.scale !== 1) {
+    /* Undo the camera-follow transform so dragging stays accurate. */
+    var tx = p.x + p.w / 2, ty = p.y + p.h / 2;
+    sx = cameraState.cx + (sx - tx) / cameraState.scale;
+    sy = cameraState.cy + (sy - ty) / cameraState.scale;
+  }
   return fromScreen(sx, sy);
 }
 
@@ -278,6 +323,24 @@ function fitFontSize(str, base, maxWidth) {
 
 /* ---------- Rendering ---------- */
 
+function updateCamera(pitch) {
+  var wantFollow = viewPrefs.cameraFollow && anim.playing && !REDUCED_MOTION;
+  if (!wantFollow) {
+    if (!anim.playing) cameraState = { scale: 1, cx: 0, cy: 0 };
+    return;
+  }
+  var bs = toScreen(state.ball.x, state.ball.y);
+  var targetScale = 1.18;
+  if (cameraState.scale === 1) { cameraState.cx = bs.x; cameraState.cy = bs.y; }
+  cameraState.scale += (targetScale - cameraState.scale) * 0.06;
+  cameraState.cx += (bs.x - cameraState.cx) * 0.08;
+  cameraState.cy += (bs.y - cameraState.cy) * 0.08;
+  /* Keep the zoomed view mostly over the pitch. */
+  var halfW = pitch.w / (2 * cameraState.scale), halfH = pitch.h / (2 * cameraState.scale);
+  cameraState.cx = clamp(cameraState.cx, pitch.x + halfW * 0.55, pitch.x + pitch.w - halfW * 0.55);
+  cameraState.cy = clamp(cameraState.cy, pitch.y + halfH * 0.55, pitch.y + pitch.h - halfH * 0.55);
+}
+
 function render() {
   var g = geom(), p = g.pitch;
   var portrait = state.orientation === "portrait";
@@ -325,8 +388,16 @@ function render() {
     "font-family": "'Segoe UI', system-ui, Arial, sans-serif"
   });
 
-  /* Pitch */
-  var pitchGroup = el("g", null, svg);
+  /* Pitch (camera-follow transform is applied to this layer only) */
+  var pitchGroup = el("g", { "class": "camera-layer" }, svg);
+  updateCamera(p);
+  if (cameraState.scale !== 1) {
+    var camTx = p.x + p.w / 2, camTy = p.y + p.h / 2;
+    pitchGroup.setAttribute("transform",
+      "translate(" + camTx + " " + camTy + ") scale(" + cameraState.scale.toFixed(3) +
+      ") translate(" + (-cameraState.cx) + " " + (-cameraState.cy) + ")");
+  }
+  pitchGroup.setAttribute("data-camera-scale", cameraState.scale.toFixed(3));
   el("rect", {
     x: p.x, y: p.y, width: p.w, height: p.h, rx: 18,
     fill: "#0b2f4a", stroke: "#b6f09c", "stroke-width": 3
@@ -380,19 +451,51 @@ function render() {
     drawArrow(inner, d);
   });
 
-  /* Players: opponent first, then home team */
-  drawTeam(inner, "away");
-  drawTeam(inner, "home");
+  /* Players sorted by screen depth so nearer figures overlap farther ones */
+  drawPlayers(inner);
 
-  /* Ball */
-  var bs = toScreen(state.ball.x, state.ball.y);
-  var ballG = el("g", { "class": "ball", "data-kind": "ball" }, inner);
-  el("circle", { cx: bs.x, cy: bs.y + 3, r: 14, fill: "rgba(0,0,0,0.35)" }, ballG);
-  el("circle", { cx: bs.x, cy: bs.y, r: 14, fill: "#ffffff", stroke: "#07182b", "stroke-width": 2.5 }, ballG);
-  el("circle", { cx: bs.x, cy: bs.y, r: 4.6, fill: "#07182b" }, ballG);
-  [[-8, -6], [8, -6], [-8, 7], [8, 7]].forEach(function (o) {
-    el("circle", { cx: bs.x + o[0], cy: bs.y + o[1], r: 2.4, fill: "#07182b" }, ballG);
+  /* Ball trail (fading ghosts of recent positions while it rolls) */
+  ballMotion.trail.forEach(function (pt, i) {
+    var ts = toScreen(pt.x, pt.y);
+    el("circle", {
+      cx: ts.x, cy: ts.y, r: 5 + i * 0.8, fill: "#ffffff",
+      opacity: (0.05 + i * 0.025).toFixed(3), "class": "ball-trail"
+    }, inner);
   });
+
+  /* Ball: ground shadow, spinning panels, highlight */
+  var bs = toScreen(state.ball.x, state.ball.y);
+  var ballG = el("g", {
+    "class": "ball", "data-kind": "ball",
+    "data-spin": Math.round(ballMotion.spin),
+    "data-speed": ballMotion.speed.toFixed(2)
+  }, inner);
+  el("ellipse", {
+    cx: bs.x, cy: bs.y + 13, rx: 13 + Math.min(ballMotion.speed * 1.6, 12), ry: 5,
+    fill: "rgba(0,0,0,0.38)", "class": "figure-shadow"
+  }, ballG);
+  el("circle", { cx: bs.x, cy: bs.y, r: 14, fill: "#ffffff", stroke: "#07182b", "stroke-width": 2.5 }, ballG);
+  var panels = el("g", {
+    transform: "rotate(" + ballMotion.spin.toFixed(1) + " " + bs.x + " " + bs.y + ")",
+    "class": "ball-panels"
+  }, ballG);
+  el("circle", { cx: bs.x, cy: bs.y, r: 4.6, fill: "#07182b" }, panels);
+  [[-8, -6], [8, -6], [-8, 7], [8, 7], [0, -11], [0, 11]].forEach(function (o) {
+    el("circle", { cx: bs.x + o[0], cy: bs.y + o[1], r: 2.4, fill: "#07182b" }, panels);
+  });
+  el("ellipse", {
+    cx: bs.x - 5, cy: bs.y - 6, rx: 5, ry: 3.2, fill: "rgba(255,255,255,0.85)",
+    transform: "rotate(-30 " + (bs.x - 5) + " " + (bs.y - 6) + ")"
+  }, ballG);
+
+  /* Remember where everything was drawn so the next animation/scrub step
+     can derive velocity, facing and run-cycle speed from real movement. */
+  ["home", "away"].forEach(function (teamKey) {
+    state.teams[teamKey].players.forEach(function (player) {
+      prevScreenPos[teamKey + ":" + player.id] = toScreen(player.x, player.y);
+    });
+  });
+  prevScreenPos.ball = toScreen(state.ball.x, state.ball.y);
 
   renderFrameList();
   if (typeof updateExtras === "function") updateExtras();
@@ -431,49 +534,195 @@ function drawArrow(parent, d) {
   });
 }
 
-function drawTeam(parent, teamKey) {
-  var g = geom();
-  var isHome = teamKey === "home";
-  state.teams[teamKey].players.forEach(function (player) {
-    var s = toScreen(player.x, player.y);
-    var grp = el("g", {
-      "class": "player", "data-kind": "player",
-      "data-team": teamKey, "data-id": player.id
-    }, parent);
-    el("ellipse", {
-      cx: s.x, cy: s.y + g.playerR * 0.82, rx: g.playerR * 0.85, ry: g.playerR * 0.3,
-      fill: "rgba(0,0,0,0.35)"
-    }, grp);
-    if (player.highlight) {
-      el("circle", {
-        cx: s.x, cy: s.y, r: g.playerR + 7, fill: "none",
-        stroke: "#ffffff", "stroke-width": 3, opacity: 0.85
-      }, grp);
-      el("circle", { cx: s.x, cy: s.y, r: g.playerR + 7, "class": "pulse-ring" }, grp);
-    }
-    if (selected && selected.team === teamKey && selected.id === player.id) {
-      el("circle", {
-        cx: s.x, cy: s.y, r: g.playerR + 5, fill: "none",
-        stroke: "#ffd166", "stroke-width": 3.5, "stroke-dasharray": "7 6"
-      }, grp);
-    }
-    el("circle", {
-      cx: s.x, cy: s.y, r: g.playerR,
-      fill: isHome ? "#b6f09c" : "#ff7a66",
-      stroke: isHome ? "#07182b" : "#ffffff", "stroke-width": 3
-    }, grp);
-    textEl(grp, s.x, s.y + 9, player.number, {
-      fill: "#07182b", "font-size": 26, "font-weight": "800", "text-anchor": "middle",
-      "font-family": "'Segoe UI', system-ui, Arial, sans-serif", "pointer-events": "none"
+var SKIN_TONES = ["#f2c79b", "#e0ac7e", "#c68642", "#8d5524", "#6b3f22", "#ffdbac"];
+var HAIR_COLOURS = ["#1c1c22", "#3a2a1a", "#0e0e12", "#5a4028", "#222831", "#111111"];
+
+function depthScale(screenY) {
+  var p = geom().pitch;
+  var t = clamp((screenY - p.y) / p.h, 0, 1);
+  return 0.82 + t * 0.36; /* far side smaller, near side larger */
+}
+
+function drawPlayers(parent) {
+  var list = [];
+  ["away", "home"].forEach(function (teamKey) {
+    state.teams[teamKey].players.forEach(function (player, i) {
+      list.push({ teamKey: teamKey, player: player, index: i, s: toScreen(player.x, player.y) });
     });
-    if (player.label) {
-      textEl(grp, s.x, s.y + g.playerR + 22, player.label, {
-        fill: "#f4f8fb", "font-size": 19, "font-weight": "700", "text-anchor": "middle",
-        stroke: "#07182b", "stroke-width": 4, "paint-order": "stroke",
-        "font-family": "'Segoe UI', system-ui, Arial, sans-serif", "pointer-events": "none"
-      });
-    }
   });
+  if (viewPrefs.playerStyle === "3d") {
+    list.sort(function (a, b) { return a.s.y - b.s.y; });
+  }
+  list.forEach(function (item) {
+    if (viewPrefs.playerStyle === "3d") drawFigure3d(parent, item);
+    else drawTokenClassic(parent, item);
+  });
+}
+
+function playerGroup(parent, item, extraClass) {
+  var motion = motionFor(item.teamKey, item.player);
+  var grp = el("g", {
+    "class": "player " + extraClass + (motion.moving ? " moving" : ""),
+    "data-kind": "player", "data-team": item.teamKey, "data-id": item.player.id,
+    "data-facing": motion.facing,
+    "data-moving": motion.moving ? "true" : "false",
+    "data-depth": depthScale(item.s.y).toFixed(3)
+  }, parent);
+  return grp;
+}
+
+function drawTokenClassic(parent, item) {
+  var g = geom(), s = item.s, player = item.player, isHome = item.teamKey === "home";
+  var grp = playerGroup(parent, item, "player-classic");
+  el("ellipse", {
+    cx: s.x, cy: s.y + g.playerR * 0.82, rx: g.playerR * 0.85, ry: g.playerR * 0.3,
+    fill: "rgba(0,0,0,0.35)", "class": "figure-shadow"
+  }, grp);
+  if (player.highlight) {
+    el("circle", { cx: s.x, cy: s.y, r: g.playerR + 7, fill: "none", stroke: "#ffffff", "stroke-width": 3, opacity: 0.85 }, grp);
+    el("circle", { cx: s.x, cy: s.y, r: g.playerR + 7, "class": "pulse-ring" }, grp);
+  }
+  if (selected && selected.team === item.teamKey && selected.id === player.id) {
+    el("circle", { cx: s.x, cy: s.y, r: g.playerR + 5, fill: "none", stroke: "#ffd166", "stroke-width": 3.5, "stroke-dasharray": "7 6" }, grp);
+  }
+  el("circle", {
+    cx: s.x, cy: s.y, r: g.playerR,
+    fill: isHome ? "#b6f09c" : "#ff7a66",
+    stroke: isHome ? "#07182b" : "#ffffff", "stroke-width": 3
+  }, grp);
+  textEl(grp, s.x, s.y + 9, player.number, {
+    fill: "#07182b", "font-size": 26, "font-weight": "800", "text-anchor": "middle",
+    "font-family": "'Segoe UI', system-ui, Arial, sans-serif", "pointer-events": "none",
+    "class": "player-number"
+  });
+  if (player.label) {
+    textEl(grp, s.x, s.y + g.playerR + 22, player.label, {
+      fill: "#f4f8fb", "font-size": 19, "font-weight": "700", "text-anchor": "middle",
+      stroke: "#07182b", "stroke-width": 4, "paint-order": "stroke",
+      "font-family": "'Segoe UI', system-ui, Arial, sans-serif", "pointer-events": "none",
+      "class": "player-label"
+    });
+  }
+}
+
+/* 2.5D upright figure: shadow, swinging legs/arms, shorts, jersey with
+   number, head/hair. Facing flips the body; the number stays readable.
+   This is the renderer a future WebGL phase would replace. */
+function drawFigure3d(parent, item) {
+  var s = item.s, player = item.player, isHome = item.teamKey === "home";
+  var motion = motionFor(item.teamKey, item.player);
+  var scale = depthScale(s.y);
+  var grp = playerGroup(parent, item, "player-3d");
+  var kit = isHome ? "#8ee06a" : "#ff7a66";
+  var kitDark = isHome ? "#5da843" : "#d94f3d";
+  var trim = isHome ? "#07182b" : "#ffffff";
+  var shorts = isHome ? "#07182b" : "#f4f8fb";
+  var skin = SKIN_TONES[item.index % SKIN_TONES.length];
+  var hair = HAIR_COLOURS[(item.index + (isHome ? 0 : 3)) % HAIR_COLOURS.length];
+  var amp = REDUCED_MOTION ? 0.25 : 1;
+  var swing = motion.moving ? Math.sin(motion.phase) * 26 * amp : 0;
+  var bob = motion.moving ? Math.abs(Math.sin(motion.phase)) * -3.2 * amp : 0;
+  var stretch = Math.min(motion.speed * 2.2, 14);
+
+  var fig = el("g", {
+    "class": "player-figure",
+    transform: "translate(" + s.x + " " + (s.y + 16 * scale) + ") scale(" + scale.toFixed(3) + ")"
+  }, grp);
+
+  /* Ground shadow stretches with speed */
+  el("ellipse", {
+    cx: motion.facing * stretch * 0.35, cy: 3, rx: 23 + stretch, ry: 6.5,
+    fill: "rgba(0,0,0,0.42)", "class": "figure-shadow"
+  }, fig);
+
+  if (player.highlight) {
+    el("ellipse", { cx: 0, cy: 3, rx: 30, ry: 9, fill: "none", stroke: "#ffffff", "stroke-width": 2.6, opacity: 0.9 }, fig);
+    el("ellipse", { cx: 0, cy: 3, rx: 30, ry: 9, "class": "pulse-ring" }, fig);
+  }
+  if (selected && selected.team === item.teamKey && selected.id === player.id) {
+    el("ellipse", {
+      cx: 0, cy: 3, rx: 27, ry: 8.5, fill: "none",
+      stroke: "#ffd166", "stroke-width": 3, "stroke-dasharray": "6 5"
+    }, fig);
+  }
+
+  var body = el("g", {
+    "class": "figure-body",
+    transform: "translate(0 " + bob.toFixed(2) + ") scale(" + motion.facing + " 1)"
+  }, fig);
+
+  /* Legs with run swing (rotate around the hip), socks and boots */
+  [-7, 7].forEach(function (hipX, leg) {
+    var angle = leg === 0 ? swing : -swing;
+    var legG = el("g", {
+      "class": "figure-leg",
+      transform: "rotate(" + angle.toFixed(1) + " " + hipX + " -2)"
+    }, body);
+    el("line", { x1: hipX, y1: -3, x2: hipX + (leg === 0 ? -2 : 2), y2: 9, stroke: skin, "stroke-width": 7, "stroke-linecap": "round" }, legG);
+    el("line", { x1: hipX + (leg === 0 ? -2 : 2), y1: 8, x2: hipX + (leg === 0 ? -2 : 2), y2: 16, stroke: kit, "stroke-width": 6.4, "stroke-linecap": "round" }, legG);
+    el("path", {
+      d: "M " + (hipX - 5) + " 16 L " + (hipX + 8) + " 16 L " + (hipX + 9) + " 20 L " + (hipX - 5) + " 20 Z",
+      fill: "#101820", "class": "figure-boot"
+    }, legG);
+  });
+
+  /* Shorts */
+  el("path", {
+    d: "M -14 -14 L 14 -14 L 16 0 L 4 0 L 0 -7 L -4 0 L -16 0 Z",
+    fill: shorts, stroke: "rgba(7,24,43,0.55)", "stroke-width": 1.4, "class": "figure-shorts"
+  }, body);
+
+  /* Arms swing opposite to the same-side leg */
+  [-15, 15].forEach(function (shX, arm) {
+    var angle = arm === 0 ? -swing * 0.75 : swing * 0.75;
+    var armG = el("g", {
+      "class": "figure-arm",
+      transform: "rotate(" + angle.toFixed(1) + " " + shX + " -34)"
+    }, body);
+    el("line", { x1: shX, y1: -34, x2: shX + (arm === 0 ? -5 : 5), y2: -25, stroke: kitDark, "stroke-width": 8.5, "stroke-linecap": "round" }, armG);
+    el("line", { x1: shX + (arm === 0 ? -5 : 5), y1: -25, x2: shX + (arm === 0 ? -7 : 7), y2: -13, stroke: skin, "stroke-width": 6, "stroke-linecap": "round" }, armG);
+  });
+
+  /* Jersey with side shading for a 3D feel */
+  el("path", {
+    d: "M -15 -40 Q 0 -45 15 -40 L 13 -13 L -13 -13 Z",
+    fill: kit, stroke: "rgba(7,24,43,0.55)", "stroke-width": 1.4, "class": "figure-jersey"
+  }, body);
+  el("path", {
+    d: "M 4 -42 Q 12 -41 15 -40 L 13 -13 L 4 -13 Z",
+    fill: kitDark, opacity: 0.55, "class": "figure-jersey-shade"
+  }, body);
+  el("path", { d: "M -15 -40 L -20 -29 L -13 -26 L -12 -36 Z", fill: kitDark, "class": "figure-sleeve" }, body);
+  el("path", { d: "M 15 -40 L 20 -29 L 13 -26 L 12 -36 Z", fill: kitDark, "class": "figure-sleeve" }, body);
+  el("rect", { x: -13, y: -16.5, width: 26, height: 3.4, fill: trim, opacity: 0.9 }, body);
+
+  /* Head, hair, simple face looking toward facing direction */
+  el("circle", { cx: 0, cy: -51, r: 10.5, fill: skin, stroke: "rgba(7,24,43,0.4)", "stroke-width": 1.2, "class": "figure-head" }, body);
+  el("path", {
+    d: "M -10.5 -52 A 10.5 10.5 0 0 1 10.5 -52 L 10.5 -55 A 10.5 10.5 0 0 0 -10.5 -55 Z",
+    fill: hair, "class": "figure-hair"
+  }, body);
+  el("circle", { cx: 3.4, cy: -50, r: 1.25, fill: "#14202e" }, body);
+  el("circle", { cx: 7.6, cy: -50, r: 1.25, fill: "#14202e" }, body);
+
+  /* Number outside the flipped body so it never mirrors */
+  textEl(fig, 0, -21 + bob, player.number, {
+    fill: trim, "font-size": 16, "font-weight": "900", "text-anchor": "middle",
+    "font-family": "'Segoe UI', system-ui, Arial, sans-serif", "pointer-events": "none",
+    "class": "player-number"
+  });
+
+  /* Generous invisible hit area for touch dragging */
+  el("circle", { cx: 0, cy: -24, r: 36, "class": "hit-area" }, fig);
+
+  if (player.label) {
+    textEl(fig, 0, 34, player.label, {
+      fill: "#f4f8fb", "font-size": 16, "font-weight": "700", "text-anchor": "middle",
+      stroke: "#07182b", "stroke-width": 4, "paint-order": "stroke",
+      "font-family": "'Segoe UI', system-ui, Arial, sans-serif", "pointer-events": "none",
+      "class": "player-label"
+    });
+  }
 }
 
 /* ---------- Frame list UI ---------- */
@@ -517,6 +766,7 @@ function renderFrameList() {
     item.appendChild(del);
     list.appendChild(item);
   });
+  if (typeof updateScrub === "function") updateScrub(anim.currentElapsed || 0);
 }
 
 /* ---------- Controls sync ---------- */
@@ -526,7 +776,8 @@ var els = {};
  "selHomeFormation", "selAwayFormation", "btnUndo", "btnClearDrawings",
  "selectedInfo", "inputPlayerNumber", "inputPlayerLabel", "chkHighlight",
  "btnAddFrame", "btnPlay", "btnStop", "btnPlayTop", "rangeSpeed", "speedValue",
- "chkLoop", "btnExportPng", "btnExportPngTop", "btnExportJson", "inputImport", "btnReset"
+ "chkLoop", "btnExportPng", "btnExportPngTop", "btnExportJson", "inputImport", "btnReset",
+ "btnClassicPlayers", "btn3dPlayers", "playerViewHint", "rangeScrub", "scrubLabel", "chkCameraFollow"
 ].forEach(function (id) { els[id] = document.getElementById(id); });
 
 function selectedPlayer() {
@@ -571,6 +822,14 @@ function syncControls() {
   document.querySelectorAll(".tool").forEach(function (b) {
     b.classList.toggle("active", b.getAttribute("data-tool") === tool);
   });
+  if (els.btn3dPlayers) els.btn3dPlayers.classList.toggle("active", viewPrefs.playerStyle === "3d");
+  if (els.btnClassicPlayers) els.btnClassicPlayers.classList.toggle("active", viewPrefs.playerStyle === "classic");
+  if (els.playerViewHint) {
+    els.playerViewHint.textContent = viewPrefs.playerStyle === "3d"
+      ? "3D players: upright figures with shadows and running animation, like a manager game."
+      : "Classic: simple round tokens, best for clean tactic diagrams.";
+  }
+  if (els.chkCameraFollow) els.chkCameraFollow.checked = !!viewPrefs.cameraFollow;
   syncPlayerEditor();
 }
 
@@ -591,14 +850,88 @@ function animTiming() {
   return { move: move, hold: hold, total: total };
 }
 
-function applyAnimationAt(elapsed) {
+function decayMotion() {
+  Object.keys(motionState).forEach(function (key) {
+    var m = motionState[key];
+    m.speed *= 0.55;
+    m.moving = m.speed > 0.35;
+  });
+  ballMotion.speed *= 0.55;
+  if (ballMotion.trail.length) ballMotion.trail.shift();
+  prevScreenPos = {};
+}
+
+function updateMotion(dtMs) {
+  var dt = clamp(dtMs || 16, 4, 250);
+  ["home", "away"].forEach(function (teamKey) {
+    state.teams[teamKey].players.forEach(function (player) {
+      var key = teamKey + ":" + player.id;
+      var now = toScreen(player.x, player.y);
+      var prev = prevScreenPos[key];
+      var m = motionFor(teamKey, player);
+      if (prev) {
+        var dx = now.x - prev.x, dy = now.y - prev.y;
+        var dist = Math.hypot(dx, dy);
+        m.speed = clamp(dist * (16 / dt), 0, 14);
+        m.moving = m.speed > 0.35;
+        if (Math.abs(dx) > 0.6) m.facing = dx > 0 ? 1 : -1;
+        if (m.moving) m.phase += 0.32 + m.speed * 0.16;
+      }
+      prevScreenPos[key] = now;
+    });
+  });
+  var bs = toScreen(state.ball.x, state.ball.y);
+  var bp = prevScreenPos.ball;
+  if (bp) {
+    var bdx = bs.x - bp.x, bdy = bs.y - bp.y;
+    var bdist = Math.hypot(bdx, bdy);
+    ballMotion.speed = clamp(bdist * (16 / dt), 0, 16);
+    if (bdist > 0.4) ballMotion.spin += (bdx !== 0 ? bdx : bdy) * 1.5;
+    if (ballMotion.speed > 0.6) {
+      var last = ballMotion.trail[ballMotion.trail.length - 1];
+      if (!last || Math.hypot(state.ball.x - last.x, state.ball.y - last.y) > 1.4) {
+        ballMotion.trail.push({ x: state.ball.x, y: state.ball.y });
+        if (ballMotion.trail.length > 9) ballMotion.trail.shift();
+      }
+    } else if (ballMotion.trail.length) {
+      ballMotion.trail.shift();
+    }
+  }
+  prevScreenPos.ball = bs;
+}
+
+function updateScrub(elapsed) {
+  if (!els.rangeScrub) return;
+  var t = animTiming();
+  els.rangeScrub.disabled = state.frames.length < 2;
+  if (document.activeElement !== els.rangeScrub) {
+    els.rangeScrub.value = t.total > 0 ? Math.round(clamp(elapsed / t.total, 0, 1) * 1000) : 0;
+  }
+  if (els.scrubLabel) {
+    els.scrubLabel.textContent = state.frames.length < 2
+      ? "(add a frame to animate)"
+      : "Frame " + (activeFrameIndex + 1) + " of " + state.frames.length +
+        " · " + Math.round(t.total > 0 ? clamp(elapsed / t.total, 0, 1) * 100 : 0) + "%";
+  }
+}
+
+function applyAnimationAt(elapsed, dtMs) {
   var frames = state.frames;
-  if (frames.length === 0) return;
-  if (frames.length === 1) { applyFramePositions(state, frames[0]); activeFrameIndex = 0; return; }
+  anim.currentElapsed = elapsed;
+  if (frames.length === 0) { updateScrub(0); return; }
+  if (frames.length === 1) {
+    applyFramePositions(state, frames[0]);
+    activeFrameIndex = 0;
+    decayMotion();
+    updateScrub(0);
+    return;
+  }
   var t = animTiming();
   if (elapsed >= t.total) {
     applyFramePositions(state, frames[frames.length - 1]);
     activeFrameIndex = frames.length - 1;
+    decayMotion();
+    updateScrub(t.total);
     return;
   }
   var segLen = t.move + t.hold;
@@ -608,41 +941,58 @@ function applyAnimationAt(elapsed) {
   if (local >= t.move) {
     applyFramePositions(state, to);
     activeFrameIndex = seg + 1;
+    decayMotion();
+    updateScrub(elapsed);
     return;
   }
-  var k = easeInOut(local / t.move);
-  ["home", "away"].forEach(function (key) {
-    state.teams[key].players.forEach(function (p, i) {
-      p.x = from[key][i].x + (to[key][i].x - from[key][i].x) * k;
-      p.y = from[key][i].y + (to[key][i].y - from[key][i].y) * k;
+  /* Smooth ease with a slight per-player stagger, like a team moving in
+     waves instead of every figure starting on the same tick. */
+  var raw = local / t.move;
+  var maxStagger = 0.16;
+  ["home", "away"].forEach(function (key, teamIdx) {
+    state.teams[key].players.forEach(function (pl, i) {
+      var offset = ((i % 11) / 10) * 0.11 + teamIdx * 0.05;
+      var p = clamp((raw - offset) / (1 - maxStagger), 0, 1);
+      var k = easeInOut(p);
+      pl.x = from[key][i].x + (to[key][i].x - from[key][i].x) * k;
+      pl.y = from[key][i].y + (to[key][i].y - from[key][i].y) * k;
     });
   });
-  state.ball.x = from.ball.x + (to.ball.x - from.ball.x) * k;
-  state.ball.y = from.ball.y + (to.ball.y - from.ball.y) * k;
-  activeFrameIndex = k < 0.5 ? seg : seg + 1;
+  var ballP = clamp((raw - 0.04) / 0.96, 0, 1);
+  var bk = easeInOut(ballP);
+  state.ball.x = from.ball.x + (to.ball.x - from.ball.x) * bk;
+  state.ball.y = from.ball.y + (to.ball.y - from.ball.y) * bk;
+  activeFrameIndex = raw < 0.5 ? seg : seg + 1;
+  updateMotion(dtMs);
+  updateScrub(elapsed);
 }
 
 function animStep(now) {
   if (!anim.playing) return;
+  var dt = anim.lastStep ? now - anim.lastStep : 16;
+  anim.lastStep = now;
   var elapsed = anim.offset + (now - anim.startedAt);
   var t = animTiming();
   if (elapsed >= t.total) {
     if (state.loop) {
       anim.offset = 0;
       anim.startedAt = now;
-      applyAnimationAt(0);
+      prevScreenPos = {};
+      ballMotion.trail = [];
+      applyAnimationAt(0, dt);
       render();
       anim.raf = window.requestAnimationFrame(animStep);
       return;
     }
-    applyAnimationAt(t.total);
+    applyAnimationAt(t.total, dt);
     anim.playing = false;
     anim.offset = t.total;
+    cameraState = { scale: 1, cx: 0, cy: 0 };
     render(); save(); updatePlayButtons();
     setStatus("Animation finished. Press Play to run it again.");
     return;
   }
-  applyAnimationAt(elapsed);
+  applyAnimationAt(elapsed, dt);
   render();
   anim.raf = window.requestAnimationFrame(animStep);
 }
@@ -656,6 +1006,8 @@ function togglePlay() {
     anim.offset += performance.now() - anim.startedAt;
     anim.playing = false;
     if (anim.raf) window.cancelAnimationFrame(anim.raf);
+    decayMotion();
+    render();
     save(); updatePlayButtons();
     setStatus("Animation paused.");
     return;
@@ -665,6 +1017,8 @@ function togglePlay() {
   anim.playing = true;
   markProgress("play");
   anim.startedAt = performance.now();
+  anim.lastStep = 0;
+  prevScreenPos = {};
   updatePlayButtons();
   setStatus("Playing " + state.frames.length + " frames. Press Pause to hold a shape.");
   anim.raf = window.requestAnimationFrame(animStep);
@@ -674,9 +1028,15 @@ function stopAnimation(resetToFirst) {
   if (anim.raf) window.cancelAnimationFrame(anim.raf);
   anim.playing = false;
   anim.offset = 0;
+  anim.lastStep = 0;
+  cameraState = { scale: 1, cx: 0, cy: 0 };
+  decayMotion();
   if (resetToFirst && state.frames.length) {
     applyFramePositions(state, state.frames[0]);
     activeFrameIndex = 0;
+    anim.currentElapsed = 0;
+    resetMotion();
+    updateScrub(0);
   }
   updatePlayButtons();
 }
@@ -748,11 +1108,23 @@ svg.addEventListener("pointermove", function (evt) {
   drag.moved = true;
   if (drag.kind === "player") {
     state.teams[drag.team].players.forEach(function (p) {
-      if (p.id === drag.id) { p.x = pos.x; p.y = pos.y; }
+      if (p.id === drag.id) {
+        var m = motionFor(drag.team, p);
+        var before = toScreen(p.x, p.y), after = toScreen(pos.x, pos.y);
+        if (Math.abs(after.x - before.x) > 0.6) m.facing = after.x > before.x ? 1 : -1;
+        m.speed = clamp(Math.hypot(after.x - before.x, after.y - before.y) * 0.4, 0, 10);
+        m.moving = m.speed > 0.35;
+        if (m.moving) m.phase += 0.45;
+        p.x = pos.x; p.y = pos.y;
+      }
     });
     render();
   } else if (drag.kind === "ball") {
+    var bBefore = toScreen(state.ball.x, state.ball.y);
     state.ball.x = pos.x; state.ball.y = pos.y;
+    var bAfter = toScreen(pos.x, pos.y);
+    ballMotion.spin += (bAfter.x - bBefore.x) * 1.5;
+    ballMotion.speed = clamp(Math.hypot(bAfter.x - bBefore.x, bAfter.y - bBefore.y) * 0.4, 0, 12);
     render();
   } else if (drag.kind === "draw") {
     var id = previewDrawing ? previewDrawing.id : uid();
@@ -783,6 +1155,7 @@ function endDrag() {
   }
   if ((drag.kind === "player" || drag.kind === "ball") && !drag.moved) undoHistory.pop();
   if (drag.kind === "player" && drag.moved) markProgress("move");
+  decayMotion();
   drag = null;
   render(); save();
 }
@@ -908,6 +1281,54 @@ els.btnStop.addEventListener("click", function () {
   render(); save();
   setStatus("Back to Frame 1.");
 });
+
+function setPlayerStyle(style) {
+  viewPrefs.playerStyle = style === "classic" ? "classic" : "3d";
+  saveViewPrefs();
+  syncControls();
+  render();
+  setStatus(viewPrefs.playerStyle === "3d"
+    ? "3D players on: upright figures with shadows and running animation."
+    : "Classic players on: simple round tokens.");
+}
+if (els.btn3dPlayers) els.btn3dPlayers.addEventListener("click", function () { setPlayerStyle("3d"); });
+if (els.btnClassicPlayers) els.btnClassicPlayers.addEventListener("click", function () { setPlayerStyle("classic"); });
+
+if (els.chkCameraFollow) {
+  els.chkCameraFollow.addEventListener("change", function () {
+    viewPrefs.cameraFollow = !!els.chkCameraFollow.checked;
+    saveViewPrefs();
+    if (!viewPrefs.cameraFollow) cameraState = { scale: 1, cx: 0, cy: 0 };
+    render();
+    setStatus(viewPrefs.cameraFollow
+      ? (REDUCED_MOTION
+        ? "Camera follow saved. Your device prefers reduced motion, so the camera stays still."
+        : "Camera follow on: the view gently zooms toward the ball while playing.")
+      : "Camera follow off: full pitch view.");
+  });
+}
+
+if (els.rangeScrub) {
+  els.rangeScrub.addEventListener("input", function () {
+    if (state.frames.length < 2) return;
+    if (anim.playing) {
+      anim.playing = false;
+      if (anim.raf) window.cancelAnimationFrame(anim.raf);
+      updatePlayButtons();
+    }
+    var t = animTiming();
+    var elapsed = (Number(els.rangeScrub.value) / 1000) * t.total;
+    anim.offset = elapsed;
+    ballMotion.trail = [];
+    applyAnimationAt(elapsed, 90);
+    render();
+    save();
+  });
+  els.rangeScrub.addEventListener("change", function () {
+    setStatus("Timeline: " + (els.scrubLabel ? els.scrubLabel.textContent : "") +
+      ". Press Play to run from here.");
+  });
+}
 
 els.rangeSpeed.addEventListener("input", function () {
   var oldSpeed = state.speed;
@@ -1281,6 +1702,7 @@ function buildBoard(opts) {
 }
 function loadBoard(newState, message) {
   stopAnimation(false);
+  resetMotion();
   pushHistory();
   state = normaliseState(clone(newState));
   selected = null;
@@ -2065,6 +2487,113 @@ function liveCommentary(text) {
   liveMatch.commentary.unshift(text);
   renderLiveMatch();
 }
+function livePitchPositions() {
+  var homeFormation = (liveMatch && liveMatch.youFormation) || "4-3-3";
+  var awayFormation = (liveMatch && liveMatch.oppFormation) || "4-4-2";
+  var minute = liveMatch ? liveMatch.minute : 0;
+  var momentum = liveMatch ? liveMatch.momentum : 0;
+  var event = liveMatch ? liveMatch.lastEvent : null;
+  var out = [];
+  FORMATIONS[homeFormation].forEach(function (pos, i) {
+    var shift = momentum * 0.055 + (event && event.team === "home" ? 5 : 0);
+    out.push({
+      team: "home", number: pos[2],
+      x: clamp(pos[0] * 0.82 + 4 + shift + Math.sin(minute * 0.65 + i * 1.7) * 1.6, 3, 97),
+      y: clamp(pos[1] + Math.cos(minute * 0.5 + i * 2.1) * 2.2, 4, 60)
+    });
+  });
+  FORMATIONS[awayFormation].forEach(function (pos, i) {
+    var shift = momentum * 0.055 - (event && event.team === "away" ? 5 : 0);
+    out.push({
+      team: "away", number: pos[2],
+      x: clamp(96 - pos[0] * 0.82 + shift + Math.cos(minute * 0.6 + i * 1.9) * 1.6, 3, 97),
+      y: clamp(pos[1] + Math.sin(minute * 0.55 + i * 2.3) * 2.2, 4, 60)
+    });
+  });
+  return out;
+}
+
+function liveBallPosition() {
+  var event = liveMatch ? liveMatch.lastEvent : null;
+  var minute = liveMatch ? liveMatch.minute : 0;
+  var momentum = liveMatch ? liveMatch.momentum : 0;
+  if (event && event.type === "goal" && event.team === "home") return { x: 95, y: 32 };
+  if (event && event.type === "goal" && event.team === "away") return { x: 5, y: 32 };
+  if (event && event.type === "chance" && event.team === "home") return { x: 84, y: 24 + (minute % 5) * 4 };
+  if (event && event.type === "chance" && event.team === "away") return { x: 16, y: 40 - (minute % 5) * 4 };
+  return {
+    x: clamp(50 + momentum * 0.24 + Math.sin(minute * 0.8) * 7, 10, 90),
+    y: clamp(32 + Math.cos(minute * 0.7) * 13, 8, 56)
+  };
+}
+
+function renderLivePitch() {
+  var pitch = document.getElementById("livePitch");
+  if (!pitch) return;
+  while (pitch.firstChild) pitch.removeChild(pitch.firstChild);
+  var W = 640, H = 360;
+  function lx(x) { return 24 + (x / 100) * (W - 48); }
+  function ly(y) { return 20 + (y / 64) * (H - 40); }
+  el("rect", { x: 0, y: 0, width: W, height: H, fill: "#0b2f4a" }, pitch);
+  for (var i = 0; i < 10; i += 2) {
+    el("rect", { x: lx(i * 10), y: ly(0), width: lx(10) - lx(0), height: ly(64) - ly(0), fill: "rgba(182,240,156,0.07)" }, pitch);
+  }
+  var line = { stroke: "rgba(244,248,251,0.85)", "stroke-width": 2, fill: "none" };
+  el("rect", { x: lx(0), y: ly(0), width: lx(100) - lx(0), height: ly(64) - ly(0), rx: 10, stroke: "#b6f09c", "stroke-width": 2.5, fill: "none" }, pitch);
+  el("line", { x1: lx(50), y1: ly(0), x2: lx(50), y2: ly(64), stroke: line.stroke, "stroke-width": 2 }, pitch);
+  el("ellipse", { cx: lx(50), cy: ly(32), rx: 52, ry: 46, stroke: line.stroke, "stroke-width": 2, fill: "none" }, pitch);
+  el("rect", { x: lx(0), y: ly(14), width: lx(14) - lx(0), height: ly(50) - ly(14), stroke: line.stroke, "stroke-width": 2, fill: "none" }, pitch);
+  el("rect", { x: lx(86), y: ly(14), width: lx(100) - lx(86), height: ly(50) - ly(14), stroke: line.stroke, "stroke-width": 2, fill: "none" }, pitch);
+
+  var players = livePitchPositions().sort(function (a, b) { return a.y - b.y; });
+  players.forEach(function (pl) {
+    var cx = lx(pl.x), cy = ly(pl.y);
+    var depth = 0.8 + clamp((cy - ly(0)) / (ly(64) - ly(0)), 0, 1) * 0.4;
+    var isHome = pl.team === "home";
+    var grp = el("g", {
+      "class": "live-player live-player-" + pl.team,
+      "data-team": pl.team,
+      transform: "translate(" + cx.toFixed(1) + " " + cy.toFixed(1) + ") scale(" + depth.toFixed(2) + ")"
+    }, pitch);
+    el("ellipse", { cx: 0, cy: 13, rx: 11, ry: 3.6, fill: "rgba(0,0,0,0.42)" }, grp);
+    el("line", { x1: -4, y1: 2, x2: -5, y2: 12, stroke: "#101820", "stroke-width": 4, "stroke-linecap": "round" }, grp);
+    el("line", { x1: 4, y1: 2, x2: 5, y2: 12, stroke: "#101820", "stroke-width": 4, "stroke-linecap": "round" }, grp);
+    el("path", {
+      d: "M -8 -12 Q 0 -15 8 -12 L 7 3 L -7 3 Z",
+      fill: isHome ? "#8ee06a" : "#ff7a66",
+      stroke: "rgba(7,24,43,0.55)", "stroke-width": 1.2
+    }, grp);
+    el("circle", { cx: 0, cy: -19, r: 5.6, fill: SKIN_TONES[pl.number % SKIN_TONES.length] }, grp);
+    textEl(grp, 0, -1, String(pl.number), {
+      fill: isHome ? "#07182b" : "#ffffff", "font-size": 9, "font-weight": "900",
+      "text-anchor": "middle", "font-family": "'Segoe UI', system-ui, Arial, sans-serif",
+      "pointer-events": "none"
+    });
+  });
+
+  var bp = liveBallPosition();
+  var ball = el("g", {
+    "class": "live-ball",
+    transform: "translate(" + lx(bp.x).toFixed(1) + " " + ly(bp.y).toFixed(1) + ")"
+  }, pitch);
+  el("ellipse", { cx: 0, cy: 7, rx: 8, ry: 3, fill: "rgba(0,0,0,0.4)" }, ball);
+  el("circle", { cx: 0, cy: 0, r: 7.5, fill: "#ffffff", stroke: "#07182b", "stroke-width": 1.8 }, ball);
+  el("circle", { cx: 0, cy: 0, r: 2.6, fill: "#07182b" }, ball);
+
+  var flash = document.getElementById("goalFlash");
+  if (flash) {
+    var gf = liveMatch && liveMatch.goalFlash;
+    if (gf) {
+      flash.hidden = false;
+      flash.className = "goal-flash" + (gf.team === "away" ? " away" : "");
+      flash.textContent = "GOAL! " + gf.scorer;
+    } else {
+      flash.hidden = true;
+      flash.textContent = "";
+    }
+  }
+}
+
 function renderLiveMatch() {
   var box = document.getElementById("liveBox");
   if (!box) return;
@@ -2092,6 +2621,7 @@ function renderLiveMatch() {
   }
   var skip = document.getElementById("btnSkipLive");
   if (skip) skip.disabled = liveMatch.recorded;
+  renderLivePitch();
 }
 function startLiveMatch() {
   if (liveMatch && !liveMatch.recorded) {
@@ -2119,6 +2649,9 @@ function startLiveMatch() {
     momentum: 0, commentary: [], homeScorers: [], awayScorers: [],
     modifiers: { homeXg: 0, awayXg: 0 }, extraFatigue: 0,
     decisionsMade: [], awaitingDecision: false, decisionPoints: [45, 65],
+    youFormation: FORMATIONS[you.formation] ? you.formation : "4-3-3",
+    oppFormation: FORMATIONS[opp.formation] ? opp.formation : "4-4-2",
+    lastEvent: null, goalFlash: null,
     recorded: false, timer: null
   };
   setView("matchday");
@@ -2139,6 +2672,10 @@ function tickLiveMinute() {
 function advanceLiveMinute() {
   if (!liveMatch || liveMatch.recorded) return;
   liveMatch.minute++;
+  if (liveMatch.goalFlash && liveMatch.minute > liveMatch.goalFlash.minute + 2) {
+    liveMatch.goalFlash = null;
+  }
+  liveMatch.lastEvent = null;
   var you = managerState.season.teams.filter(function (t) { return t.kind === "you"; })[0];
   var opp = managerState.season.teams.filter(function (t) { return t.id === liveMatch.oppId; })[0];
   var xg = expectedGoals(you, opp, true, liveMatch.modifiers);
@@ -2155,7 +2692,10 @@ function advanceLiveMinute() {
       liveMatch.momentum = clamp(liveMatch.momentum + 25, -100, 100);
       liveMatch.commentary.unshift(liveMatch.minute + "' GOAL! " + scorer.name +
         " scores for " + liveMatch.youName + ". " + liveMatch.homeGoals + " - " + liveMatch.awayGoals + ".");
+      liveMatch.lastEvent = { type: "goal", team: "home", minute: liveMatch.minute };
+      liveMatch.goalFlash = { team: "home", scorer: scorer.name, minute: liveMatch.minute };
     } else {
+      liveMatch.lastEvent = { type: "chance", team: "home", minute: liveMatch.minute };
       liveMatch.commentary.unshift(liveMatch.minute + "' Chance for " + liveMatch.youName +
         ", but it goes wide. The crowd groans.");
     }
@@ -2169,7 +2709,10 @@ function advanceLiveMinute() {
       liveMatch.momentum = clamp(liveMatch.momentum - 25, -100, 100);
       liveMatch.commentary.unshift(liveMatch.minute + "' Goal for " + liveMatch.oppName +
         ". " + oppScorer.name + " makes it " + liveMatch.homeGoals + " - " + liveMatch.awayGoals + ".");
+      liveMatch.lastEvent = { type: "goal", team: "away", minute: liveMatch.minute };
+      liveMatch.goalFlash = { team: "away", scorer: oppScorer.name, minute: liveMatch.minute };
     } else {
+      liveMatch.lastEvent = { type: "chance", team: "away", minute: liveMatch.minute };
       liveMatch.commentary.unshift(liveMatch.minute + "' Chance for " + liveMatch.oppName +
         ", saved. Your keeper keeps you in it.");
     }

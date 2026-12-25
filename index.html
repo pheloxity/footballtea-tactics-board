@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Footballtea">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body data-view="tactics">
 <header class="topbar">
@@ -150,6 +150,10 @@
           <p class="field-label">Momentum</p>
           <div class="momentum-track" aria-label="Momentum"><div id="momentumBar"></div></div>
           <div class="momentum-labels"><span>Your team</span><span>Opponent</span></div>
+          <div class="live-pitch-wrap">
+            <svg id="livePitch" viewBox="0 0 640 360" role="img" aria-label="Live match mini pitch"></svg>
+            <div id="goalFlash" class="goal-flash" hidden></div>
+          </div>
           <div id="decisionBox" class="decision-box" hidden>
             <p><strong>Tactical decision</strong></p>
             <p class="note" id="decisionHint">What do you tell the team?</p>
@@ -183,6 +187,14 @@
             <button type="button" id="btnPro" class="seg">Pro</button>
           </div>
         </div>
+        <p class="field-label">Player view</p>
+        <div class="row">
+          <div class="segmented" role="group" aria-label="Player view">
+            <button type="button" id="btnClassicPlayers" class="seg">Classic</button>
+            <button type="button" id="btn3dPlayers" class="seg">3D players</button>
+          </div>
+        </div>
+        <p class="note" id="playerViewHint">3D players: upright figures with shadows and running animation, like a manager game.</p>
         <ol class="guide-steps" id="guideSteps">
           <li data-guide="formation">Pick a formation</li>
           <li data-guide="move">Move a player</li>
@@ -266,6 +278,11 @@
           <button type="button" id="btnPlay" class="btn btn-primary">Play</button>
           <button type="button" id="btnStop" class="btn">Stop</button>
         </div>
+        <label>Timeline <span id="scrubLabel">Frame 1</span>
+          <input type="range" id="rangeScrub" min="0" max="1000" step="1" value="0" aria-label="Animation timeline">
+        </label>
+        <label class="check"><input type="checkbox" id="chkCameraFollow"> Camera follow ball</label>
+        <p class="note">Drag the timeline to scrub the move frame by frame. Camera follow gently zooms toward the ball while playing.</p>
         <div class="pro-only">
           <label>Speed <span id="speedValue"></span>
             <input type="range" id="rangeSpeed" min="0.4" max="2.4" step="0.1">
@@ -401,6 +418,6 @@ window.addEventListener("error", function (e) {
   if (s && !s.textContent) s.textContent = "Board error: " + (e.message || "script failed to start");
 });
 </script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
