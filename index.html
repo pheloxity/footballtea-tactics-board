@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Footballtea Tactics Board</title>
 <meta name="description" content="Animated football / soccer tactics board by Footballtea. Drag players, draw runs and passes, build keyframe animations and export boards for Shorts and long videos.">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <header class="topbar">
@@ -122,6 +122,12 @@
 </main>
 
 <footer class="footer">Footballtea Tactics Board. Built for football / soccer breakdowns, Shorts and long videos.</footer>
-<script src="app.js"></script>
+<script>
+window.addEventListener("error", function (e) {
+  var s = document.getElementById("status");
+  if (s && !s.textContent) s.textContent = "Board error: " + (e.message || "script failed to start");
+});
+</script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
