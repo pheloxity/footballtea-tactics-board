@@ -10,12 +10,26 @@ Works in landscape 16:9 for long videos and portrait 9:16 for Shorts.
 
 ## Run it
 
+Live demo: https://pheloxity.github.io/footballtea-tactics-board/
+
 No build step and no dependencies. Either:
 
 - Open `index.html` in a browser, or
 - Serve the folder with any static host, for example GitHub Pages:
   repository **Settings → Pages → Deploy from a branch**, then pick the
   branch and the root folder.
+
+## Install it as an app
+
+The board is an installable web app (PWA):
+
+1. Open the live demo in Chrome or Edge on your phone or computer.
+2. Tap **Install app** on the board, or use the browser menu's
+   **Install app** / **Add to Home screen** option.
+3. Footballtea gets its own icon and opens full-screen like a normal app.
+
+After the first load it also works offline. Updates arrive automatically
+when a new version is published to GitHub Pages.
 
 ## Features
 
@@ -39,6 +53,7 @@ No build step and no dependencies. Either:
 - Export and import the whole project as JSON. The board also autosaves in
   the browser via `localStorage`.
 - Responsive layout for phone and desktop.
+- Installable as an app (PWA) with offline support after first load.
 
 ## How to make an animated breakdown
 
@@ -57,6 +72,9 @@ No build step and no dependencies. Either:
 - `styles.css` — layout and Footballtea styling
 - `app.js` — board rendering, dragging, drawing, animation and export
   (vanilla JavaScript, no external dependencies)
+- `manifest.webmanifest` and `service-worker.js` — installable app and
+  offline support
+- `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` — app icons
 
 ## Notes
 

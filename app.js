@@ -1038,4 +1038,48 @@ render();
 save();
 updatePlayButtons();
 setStatus("Demo ready: press Play to watch the 4-3-3 become a 3-2-5.");
+
+/* ---------- Installable app (PWA) ---------- */
+
+var installPrompt = null;
+var btnInstall = document.getElementById("btnInstall");
+
+window.addEventListener("beforeinstallprompt", function (event) {
+  event.preventDefault();
+  installPrompt = event;
+  if (btnInstall) btnInstall.hidden = false;
+});
+
+if (btnInstall) {
+  btnInstall.addEventListener("click", function () {
+    if (!installPrompt) {
+      setStatus("To install: open your browser menu and choose Install app or Add to Home screen.");
+      return;
+    }
+    installPrompt.prompt();
+    installPrompt.userChoice.then(function (choice) {
+      if (choice && choice.outcome === "accepted") {
+        btnInstall.hidden = true;
+        setStatus("Footballtea app installed. Open it from your home screen or desktop.");
+      } else {
+        setStatus("Install cancelled. The board still works in your browser.");
+      }
+      installPrompt = null;
+    });
+  });
+}
+
+window.addEventListener("appinstalled", function () {
+  installPrompt = null;
+  if (btnInstall) btnInstall.hidden = true;
+  setStatus("Footballtea app installed. Tactics, served hot.");
+});
+
+if ("serviceWorker" in navigator && window.location.protocol.indexOf("http") === 0) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("service-worker.js").catch(function () {
+      /* Offline support is a bonus; the board still works without it. */
+    });
+  });
+}
 })();

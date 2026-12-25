@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Footballtea Tactics Board</title>
 <meta name="description" content="Animated football / soccer tactics board by Footballtea. Drag players, draw runs and passes, build keyframe animations and export boards for Shorts and long videos.">
-<link rel="stylesheet" href="styles.css?v=2">
+<meta name="theme-color" content="#07182b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Footballtea">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <header class="topbar">
@@ -17,6 +25,7 @@
     </div>
   </div>
   <div class="topbar-actions">
+    <button type="button" id="btnInstall" class="btn" hidden>Install app</button>
     <button type="button" id="btnPlayTop" class="btn btn-primary">Play animation</button>
     <button type="button" id="btnExportPngTop" class="btn">Export PNG</button>
   </div>
@@ -128,6 +137,6 @@ window.addEventListener("error", function (e) {
   if (s && !s.textContent) s.textContent = "Board error: " + (e.message || "script failed to start");
 });
 </script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
