@@ -1501,7 +1501,7 @@ function defaultManager() {
     displayName: "", wizardTouched: {},
     xp: 0, seasonNumber: 1, objectivesClaimed: {}, achievements: {},
     trainingFocus: null, squadOverrides: {}, playerCondition: {},
-    market: [], marketRefreshes: 0, resultsHistory: [], lastReward: "", schemaVersion: 2
+    market: [], marketRefreshes: 0, resultsHistory: [], lastReward: "", schemaVersion: 2, updatedAt: 0
   };
 }
 var managerState = defaultManager();
@@ -1577,9 +1577,29 @@ function normalizeManagerState() {
     return r && r.opponent && isFinite(r.homeGoals) && isFinite(r.awayGoals);
   }).slice(-50);
 }
+function adoptStoredManager(stored) {
+  var fresh = defaultManager();
+  Object.keys(fresh).forEach(function (k) {
+    managerState[k] = stored[k] !== undefined ? stored[k] : fresh[k];
+  });
+  normalizeManagerState();
+}
 function saveManager() {
   managerState.schemaVersion = 2;
   try {
+    /* Multi-tab guard: if another tab saved a newer game, adopt it instead
+       of overwriting it with this tab's stale state. */
+    var storedRaw = window.localStorage.getItem(MANAGER_KEY);
+    if (storedRaw) {
+      var stored = JSON.parse(storedRaw);
+      if (stored && isFinite(stored.updatedAt) && stored.updatedAt > (managerState.updatedAt || 0)) {
+        adoptStoredManager(stored);
+        var coinEl0 = document.getElementById("coinBalance");
+        if (coinEl0) coinEl0.textContent = "Coins: " + managerState.coins;
+        return;
+      }
+    }
+    managerState.updatedAt = Date.now();
     var serialized = JSON.stringify(managerState);
     window.localStorage.setItem(MANAGER_KEY, serialized);
     window.localStorage.setItem(MANAGER_BACKUP_KEY, serialized);
@@ -1587,6 +1607,19 @@ function saveManager() {
   var coinEl = document.getElementById("coinBalance");
   if (coinEl) coinEl.textContent = "Coins: " + managerState.coins;
 }
+window.addEventListener("storage", function (event) {
+  if (event.key !== MANAGER_KEY || !event.newValue) return;
+  try {
+    var stored = JSON.parse(event.newValue);
+    if (stored && isFinite(stored.updatedAt) && stored.updatedAt > (managerState.updatedAt || 0)) {
+      adoptStoredManager(stored);
+      if (typeof renderClub === "function") renderClub();
+      if (typeof renderMatchday === "function") renderMatchday();
+      if (typeof renderLeague === "function") renderLeague();
+      if (typeof renderDashboard === "function") renderDashboard();
+    }
+  } catch (e) {}
+});
 function markProgress(key) {
   if (!managerState.progress[key]) { managerState.progress[key] = true; saveManager(); }
   updateGuide();
@@ -3039,7 +3072,8 @@ function renderWizard() {
   }
 }
 function renderClub() {
-  saveManager();
+  /* Rendering must never save: a stale tab re-rendering would overwrite a
+     newer save from another tab. Saves happen on real actions only. */
   var setup = document.getElementById("clubSetupCard");
   var card = document.getElementById("clubCard");
   var squadCard = document.getElementById("squadCard");
